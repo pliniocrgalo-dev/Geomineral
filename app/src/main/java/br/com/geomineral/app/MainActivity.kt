@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
+import android.util.Base64
+import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -15,6 +18,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingSharedFile: Triple<String, String, String>? = null
+
     private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
         val uris = if (result.resultCode == RESULT_OK && data != null) {
@@ -25,33 +30,91 @@ class MainActivity : ComponentActivity() {
         filePathCallback = null
     }
 
+    inner class GeoMineralBridge {
+        @JavascriptInterface
+        fun fileReady() { runOnUiThread { deliverPendingFile() } }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         webView = WebView(this)
+        configureWebView()
+        setContentView(webView)
+        webView.loadUrl("file:///android_asset/index.html")
+        receiveIntent(intent)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebView() {
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.settings.allowFileAccess = true
         webView.settings.allowContentAccess = true
+        webView.addJavascriptInterface(GeoMineralBridge(), "GeoMineralAndroid")
         webView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(view: WebView?, callback: ValueCallback<Array<Uri>>?, params: FileChooserParams?): Boolean {
                 filePathCallback?.onReceiveValue(null)
                 filePathCallback = callback
-                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                val picker = Intent(Intent.ACTION_GET_CONTENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
-                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/vnd.google-earth.kml+xml", "application/vnd.google-earth.kmz", "application/zip", "text/xml", "application/xml"))
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/vnd.google-earth.kml+xml", "application/vnd.google-earth.kmz", "application/zip", "text/xml", "application/xml", "application/octet-stream"))
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
                 }
-                filePicker.launch(Intent.createChooser(intent, "Selecionar arquivo geográfico"))
+                filePicker.launch(Intent.createChooser(picker, "Selecionar arquivo geográfico"))
                 return true
             }
         }
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                deliverPendingFile()
+            }
         }
-        setContentView(webView)
-        webView.loadUrl("file:///android_asset/index.html")
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receiveIntent(intent)
+    }
+
+    private fun receiveIntent(intent: Intent?) {
+        if (intent == null) return
+        val uri = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            }
+            else -> null
+        } ?: return
+        try {
+            val name = queryDisplayName(uri) ?: "arquivo_geografico"
+            val mime = contentResolver.getType(uri) ?: intent.type ?: ""
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return
+            pendingSharedFile = Triple(name, mime, Base64.encodeToString(bytes, Base64.NO_WRAP))
+            if (::webView.isInitialized) deliverPendingFile()
+        } catch (_: Exception) {
+            pendingSharedFile = null
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? = try {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    } catch (_: Exception) { null }
+
+    private fun deliverPendingFile() {
+        val item = pendingSharedFile ?: return
+        val name = org.json.JSONObject.quote(item.first)
+        val mime = org.json.JSONObject.quote(item.second)
+        val data = org.json.JSONObject.quote(item.third)
+        webView.evaluateJavascript("window.openSharedGeoFile && window.openSharedGeoFile($name,$mime,$data);", null)
+        pendingSharedFile = null
     }
 
     @Deprecated("Deprecated in Java")
