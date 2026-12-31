@@ -57,6 +57,19 @@ async function loadFile(file){const ext=file.name.toLowerCase().split('.').pop()
 }
 document.getElementById('file').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{status('Lendo arquivo…');await loadFile(f);status('Arquivo importado com sucesso')}catch(err){status('Erro ao importar: '+err.message)}e.target.value=''});
 refreshAnm();
+window.openSharedGeoFile = async function(name,mime,base64){
+ try{
+  const binary=atob(base64),bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  const file=new File([bytes],name,{type:mime||'application/octet-stream'});
+  await loadFile(file);
+  status('Arquivo recebido e aberto: '+name);
+ }catch(e){
+  status('Não foi possível abrir o anexo: '+(e.message||e));
+  document.getElementById('result').textContent='Confira se o anexo é um KML ou KMZ válido.';
+ }
+};
+if(window.GeoMineralAndroid)window.GeoMineralAndroid.fileReady();
 
 const coordType=document.getElementById('coordType'),geoFormat=document.getElementById('geoFormat');
 coordType.addEventListener('change',()=>{document.getElementById('utmOptions').style.display=coordType.value==='utm'?'grid':'none';geoFormat.style.display=coordType.value==='geo'?'block':'none';document.getElementById('coordHint').textContent=coordType.value==='utm'?'UTM: informe Este (E); Norte (N), em metros. Selecione fuso e hemisfério.':'Geográficas: latitude; longitude. Para DMS, separe latitude e longitude por ponto e vírgula. Mínimo de 3 pontos.'});
