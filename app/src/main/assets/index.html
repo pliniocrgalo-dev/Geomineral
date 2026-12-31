@@ -65,11 +65,18 @@ function analyse(){if(!importedTarget||!currentFeatures.length)return;let hits=[
  if(overlapLayer)map.removeLayer(overlapLayer);overlapLayer=L.geoJSON({type:'FeatureCollection',features:hits.map(x=>x.f)},{style:{color:'#ff5148',weight:2,fillColor:'#ed342b',fillOpacity:.55}}).addTo(map);if(imported)imported.bringToFront();
  const total=hits.reduce((s,x)=>s+x.ha,0);document.getElementById('result').innerHTML=`<b>Análise espacial preliminar:</b> ${hits.length} processo(s) com interseção geométrica. Soma das áreas de interseção calculadas: ${total.toLocaleString('pt-BR',{maximumFractionDigits:3})} ha.<br>`+hits.slice(0,8).map(x=>`<span class="pill">${esc(x.f.properties?.PROCESSO||'Processo')} · ${x.ha.toFixed(3)} ha</span>`).join(' ')+`<br><small>Interseção cartográfica não equivale a parecer de disponibilidade jurídica.</small>`;
 }
-async function loadFile(file){const ext=file.name.toLowerCase().split('.').pop();let text;
- if(ext==='kmz'||ext==='zip'){const zip=await JSZip.loadAsync(file);const kml=Object.keys(zip.files).find(n=>n.toLowerCase().endsWith('.kml'));if(!kml)throw new Error('KMZ sem arquivo KML interno.');text=await zip.files[kml].async('text')}
- else text=await file.text();const xml=new DOMParser().parseFromString(text,'text/xml');if(xml.querySelector('parsererror'))throw new Error('Arquivo KML inválido.');const gj=toGeoJSON.kml(xml);if(!gj.features?.length)throw new Error('Nenhuma geometria reconhecida no arquivo.');addImported(gj,file.name);
+function readFileText(file){return new Promise((resolve,reject)=>{if(typeof file.text==='function'){file.text().then(resolve).catch(reject);return;}const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(new Error('Não foi possível ler o arquivo selecionado.'));reader.readAsText(file);});}
+async function loadFile(file){const ext=String(file.name||'').toLowerCase().split('.').pop();let text;
+ if(ext==='kmz'||ext==='zip'){if(typeof JSZip==='undefined')throw new Error('Biblioteca de leitura KMZ não carregou. Verifique a internet e tente novamente.');const zip=await JSZip.loadAsync(file);const kml=Object.keys(zip.files).find(n=>n.toLowerCase().endsWith('.kml')&&!zip.files[n].dir);if(!kml)throw new Error('KMZ sem arquivo KML interno.');text=await zip.files[kml].async('text')}
+ else text=await readFileText(file);
+ if(!text.trim())throw new Error('O arquivo está vazio ou não pôde ser lido.');
+ const xml=new DOMParser().parseFromString(text,'text/xml');if(xml.querySelector('parsererror'))throw new Error('XML/KML inválido ou corrompido.');
+ if(typeof toGeoJSON==='undefined'||typeof toGeoJSON.kml!=='function')throw new Error('Biblioteca de conversão KML não carregou. Verifique a conexão com a internet.');
+ const gj=toGeoJSON.kml(xml);if(!gj.features?.length)throw new Error('O KML foi lido, mas nenhuma feição foi convertida.');
+ const n=(gj.features||[]).filter(f=>f.geometry&&['Polygon','MultiPolygon'].includes(f.geometry.type)).length;if(!n)throw new Error('O arquivo não contém polígonos reconhecidos (Polygon/MultiPolygon).');
+ addImported(gj,file.name);
 }
-document.getElementById('file').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{status('Lendo arquivo…');await loadFile(f);status('Arquivo importado com sucesso')}catch(err){status('Erro ao importar: '+err.message)}e.target.value=''});
+document.getElementById('file').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{status('Lendo '+f.name+'…');document.getElementById('result').textContent='Lendo e convertendo a poligonal…';await loadFile(f);status('Arquivo importado com sucesso');}catch(err){const msg=err?.message||String(err);status('Erro ao importar: '+msg);document.getElementById('result').textContent='Falha na importação: '+msg;}e.target.value=''});
 refreshAnm();
 window.openSharedGeoFile = async function(name,mime,base64){
  try{
