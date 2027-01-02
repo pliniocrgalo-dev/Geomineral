@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
                 val picker = Intent(Intent.ACTION_GET_CONTENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
-                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/vnd.google-earth.kml+xml", "application/vnd.google-earth.kmz", "application/zip", "text/xml", "application/xml", "application/octet-stream"))
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/vnd.google-earth.kml+xml", "application/vnd.google-earth.kmz", "application/zip", "application/x-zip-compressed", "text/xml", "application/xml", "application/octet-stream"))
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
                 }
                 filePicker.launch(Intent.createChooser(picker, "Selecionar arquivo geográfico"))
