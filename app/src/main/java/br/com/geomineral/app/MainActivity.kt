@@ -19,6 +19,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingSharedFile: Triple<String, String, String>? = null
+    private var pageLoaded = false
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
@@ -70,6 +71,7 @@ class MainActivity : ComponentActivity() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                pageLoaded = true
                 deliverPendingFile()
             }
         }
@@ -85,21 +87,31 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return
         val uri = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data
-            Intent.ACTION_SEND -> {
+            Intent.ACTION_SEND -> sharedUri(intent)
+            Intent.ACTION_SEND_MULTIPLE -> {
                 @Suppress("DEPRECATION")
-                intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                uris?.firstOrNull() ?: intent.clipData?.getItemAt(0)?.uri
             }
             else -> null
         } ?: return
         try {
             val name = queryDisplayName(uri) ?: "arquivo_geografico"
             val mime = contentResolver.getType(uri) ?: intent.type ?: ""
-            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IllegalStateException("O Android não permitiu acessar o anexo compartilhado.")
             pendingSharedFile = Triple(name, mime, Base64.encodeToString(bytes, Base64.NO_WRAP))
-            if (::webView.isInitialized) deliverPendingFile()
-        } catch (_: Exception) {
+            deliverPendingFile()
+        } catch (e: Exception) {
             pendingSharedFile = null
+            android.util.Log.e("GeoMineral", "Falha ao receber arquivo compartilhado", e)
         }
+    }
+
+    private fun sharedUri(intent: Intent): Uri? {
+        @Suppress("DEPRECATION")
+        val extra = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        return extra ?: intent.clipData?.getItemAt(0)?.uri ?: intent.data
     }
 
     private fun queryDisplayName(uri: Uri): String? = try {
@@ -109,6 +121,7 @@ class MainActivity : ComponentActivity() {
     } catch (_: Exception) { null }
 
     private fun deliverPendingFile() {
+        if (!pageLoaded || !::webView.isInitialized) return
         val item = pendingSharedFile ?: return
         val name = org.json.JSONObject.quote(item.first)
         val mime = org.json.JSONObject.quote(item.second)
