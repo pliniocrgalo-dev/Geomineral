@@ -38,9 +38,19 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun openExternal(url: String) {
             runOnUiThread {
-                if (url.startsWith("https://sistemas.anm.gov.br/SCM/")) {
-                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                    catch (e: Exception) { android.util.Log.e("GeoMineral", "Não foi possível abrir o Cadastro Mineiro", e) }
+                val uri = Uri.parse(url)
+                if (uri.scheme == "https" && uri.host == "sistemas.anm.gov.br" && uri.path?.startsWith("/SCM") == true) {
+                    val viewIntent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+                    try {
+                        startActivity(viewIntent)
+                    } catch (first: Exception) {
+                        try {
+                            startActivity(Intent.createChooser(viewIntent, "Abrir Cadastro Mineiro da ANM"))
+                        } catch (second: Exception) {
+                            android.widget.Toast.makeText(this@MainActivity, "Não foi encontrado um navegador para abrir o Cadastro Mineiro.", android.widget.Toast.LENGTH_LONG).show()
+                            android.util.Log.e("GeoMineral", "Não foi possível abrir o Cadastro Mineiro", second)
+                        }
+                    }
                 }
             }
         }
