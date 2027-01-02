@@ -152,6 +152,9 @@ function addImported(gj,name){
   style:f=>{const main=f===importedTarget;return {color:main?'#00e5ff':'#f6b93b',weight:main?6:2,opacity:1,fillColor:main?'#00c8ff':'#f6b93b',fillOpacity:main?.055:.035,dashArray:main?'10 5':null};},
   onEachFeature:(f,l)=>{if(f===importedTarget)l.bindTooltip('ÁREA IMPORTADA',{permanent:true,direction:'center',className:'imported-label'});else if(f.properties?.name)l.bindPopup('<b>'+esc(f.properties.name)+'</b>');}
  }).addTo(map);
+ // Descarta o resultado da extensão anterior: a ANM será consultada novamente após o zoom.
+ currentFeatures=[];anmLayer.clearLayers();
+ document.getElementById('count').textContent='Consultando…';
  const bounds=imported.getBounds();
  if(!bounds.isValid())throw new Error('A poligonal foi criada, mas os limites geográficos são inválidos.');
  const sw=bounds.getSouthWest(),ne=bounds.getNorthEast();
