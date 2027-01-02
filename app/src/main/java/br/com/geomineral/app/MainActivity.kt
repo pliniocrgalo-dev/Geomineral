@@ -36,6 +36,38 @@ class MainActivity : ComponentActivity() {
         fun fileReady() { runOnUiThread { deliverPendingFile() } }
 
         @JavascriptInterface
+        fun queryAnm(query: String): String {
+            var connection: java.net.HttpURLConnection? = null
+            return try {
+                val base = "https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query"
+                val uri = Uri.parse(base + "?" + query)
+                if (uri.scheme != "https" || uri.host != "geo.anm.gov.br" ||
+                    uri.path != "/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query") {
+                    throw IllegalArgumentException("Endereço de consulta ANM não autorizado.")
+                }
+                connection = (java.net.URL(uri.toString()).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 20000
+                    readTimeout = 30000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("User-Agent", "GeoMineral-Android/1.0")
+                }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: throw IllegalStateException("A ANM retornou uma resposta vazia (HTTP $code).")
+                if (code !in 200..299) {
+                    """{"error":{"message":"Falha HTTP $code na consulta ANM."}}"""
+                } else body
+            } catch (e: Exception) {
+                val message = org.json.JSONObject.quote(e.message ?: "Falha de comunicação com a ANM.")
+                """{"error":{"message":$message}}"""
+            } finally {
+                connection?.disconnect()
+            }
+        }
+
+        @JavascriptInterface
         fun openExternal(url: String) {
             runOnUiThread {
                 val uri = Uri.parse(url)
