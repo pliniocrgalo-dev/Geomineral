@@ -28,8 +28,8 @@
 <script src="https://unpkg.com/@turf/turf@7.2.0/turf.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
-const ANM_ENDPOINTS=['https://geo.anm.gov.br/arcgis/rest/services/Producao/Processos_Miner%C3%A1rios_Ativos/FeatureServer/0/query','https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/FeatureServer/0/query','https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query'];
-let ANM=ANM_ENDPOINTS[1];
+const ANM_ENDPOINTS=['https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/FeatureServer/0/query','https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query'];
+let ANM=ANM_ENDPOINTS[0];
 const map=L.map('map',{zoomControl:true,preferCanvas:true}).setView([-17.45,-43.0],10);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'}).addTo(map);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Labels © Esri'}).addTo(map);
@@ -59,7 +59,7 @@ async function loadAnmDetails(p,popup){
  const digits=proc.replace(/\D/g,'');
  const numero=String(p.NUMERO??(digits.length>=10?digits.slice(0,-4):'')).trim();
  const ano=String(p.ANO??(digits.length>=10?digits.slice(-4):'')).trim();
- const fields='PROCESSO,NUMERO,ANO,FASE,NOME,SUBS,USO,AREA_HA,UF,ULT_EVENTO,ID';
+ const fields='*';
  const queries=[];
  if(numero&&ano)queries.push('NUMERO='+Number(numero)+' AND ANO='+Number(ano));
  queries.push("PROCESSO='"+proc.replace(/'/g,"''")+"'");
@@ -122,7 +122,7 @@ function importedQueryGeometry(){
   }
  }
  if(!rings.length)throw new Error('A poligonal importada não possui anéis válidos para a consulta ANM.');
- return {rings,spatialReference:{wkid:4674}};
+ return {rings,spatialReference:{wkid:4326}};
 }
 const anmPendingRequests=new Map();
 let anmRequestCounter=0;
@@ -172,7 +172,7 @@ async function anmRequest(params,signal){
  throw new Error('Não foi possível obter dados das publicações oficiais da ANM. '+(nativeError?'Conexão Android: '+nativeError.message+'. ':'')+errors.join(' | '));
 }
 async function refreshAnm(){
- const button=document.getElementById('refresh');button.classList.add('loading');
+ const button=document.getElementById('refresh');button.classList.add('loading');button.disabled=true;button.textContent='Consultando ANM…';
  const sequence=++anmRequestSequence;
  if(anmRequestController)anmRequestController.abort();
  anmRequestController=new AbortController();
@@ -184,8 +184,8 @@ async function refreshAnm(){
   const geometryType='esriGeometryEnvelope';
   const base={
    where:'1=1',geometry:JSON.stringify(geometry),geometryType,
-   inSR:'4674',spatialRel:'esriSpatialRelIntersects',outSR:'4326',
-   returnGeometry:'true',returnZ:'false',returnM:'false',outFields:'PROCESSO,NUMERO,ANO,FASE,NOME,SUBS,USO,AREA_HA,UF,ULT_EVENTO,ID',
+   inSR:'4326',spatialRel:'esriSpatialRelIntersects',outSR:'4326',
+   returnGeometry:'true',returnZ:'false',returnM:'false',outFields:'*',
    f:'geojson'
   };
   // Primeiro recupera a lista integral de IDs: o MapServer limita cada resposta
@@ -235,7 +235,7 @@ async function refreshAnm(){
    document.getElementById('result').textContent='Não foi possível consultar todos os processos da área: '+(error.message||String(error));
   }
  }finally{
-  if(sequence===anmRequestSequence)button.classList.remove('loading');
+  if(sequence===anmRequestSequence){button.classList.remove('loading');button.disabled=false;button.textContent='⟳ Atualizar ANM';}
  }
 }
 function scheduleAnmRefresh(){
@@ -247,6 +247,7 @@ function scheduleAnmRefresh(){
  },650);
 }
 map.on('moveend',scheduleAnmRefresh);
+window.refreshAnm=refreshAnm;
 function addImported(gj,name){
  if(imported)map.removeLayer(imported);
  if(overlapLayer)map.removeLayer(overlapLayer);
