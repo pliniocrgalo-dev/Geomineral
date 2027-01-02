@@ -31,7 +31,7 @@ const ANM='https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/MapServ
 const map=L.map('map',{zoomControl:true}).setView([-17.45,-43.0],10);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'}).addTo(map);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Labels © Esri'}).addTo(map);
-const CADASTRO_ANM='https://sistemas.anm.gov.br/SCM/site/admin/dadosProcesso.aspx';
+const CADASTRO_ANM='https://sistemas.anm.gov.br/SCM/';
 function anmPopup(p){
  const proc=String(p.PROCESSO||'').trim();
  const display=(v)=>v===null||v===undefined||v===''?'—':esc(v);
@@ -48,7 +48,7 @@ function anmPopup(p){
  <button class="btn secondary" style="padding:9px 7px" onclick="copyProcesso('${esc(proc)}')">Copiar nº</button>
  </div><small style="display:block;margin-top:6px;color:#65798a">No Cadastro Mineiro, informe o número do processo e o código de verificação.</small></div>`;
 }
-function openCadastroMineiro(){window.open(CADASTRO_ANM,'_blank');}
+function openCadastroMineiro(){if(window.GeoMineralAndroid?.openExternal){window.GeoMineralAndroid.openExternal(CADASTRO_ANM);}else{window.location.href=CADASTRO_ANM;}}
 function copyProcesso(proc){
  if(navigator.clipboard?.writeText){navigator.clipboard.writeText(proc).then(()=>status('Número do processo copiado: '+proc)).catch(()=>status('Não foi possível copiar o número.'));}
  else{const t=document.createElement('textarea');t.value=proc;document.body.appendChild(t);t.select();try{document.execCommand('copy');status('Número do processo copiado: '+proc);}catch(e){status('Não foi possível copiar o número.');}t.remove();}
