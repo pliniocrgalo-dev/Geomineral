@@ -191,6 +191,7 @@ function analyse(){
  // Deixa os processos visíveis acima do preenchimento translúcido da área importada.
  anmLayer.bringToFront();
  if(imported)imported.bringToFront();
+ if(overlapLayer)overlapLayer.bringToFront();
  const total=hits.reduce((sum,item)=>sum+item.ha,0);
  const details=hits.slice(0,12).map(item=>'<span class="pill">'+esc(item.feature.properties?.PROCESSO||'Processo')+' · '+item.ha.toLocaleString('pt-BR',{maximumFractionDigits:3})+' ha</span>').join(' ');
  document.getElementById('result').innerHTML='<b>Análise espacial preliminar:</b> '+hits.length+' processo(s) com interseção geométrica. Soma das áreas de interseção calculadas: '+total.toLocaleString('pt-BR',{maximumFractionDigits:3})+' ha.<br>'+details+'<br><small>Interseção cartográfica não equivale a parecer de disponibilidade jurídica. Processos exibidos conforme a base pública consultada.</small>';
@@ -270,7 +271,7 @@ async function loadFile(file,mimeType){
  }else{
   sourceText=new TextDecoder('utf-8').decode(bytes);
   if(!sourceText.trim())sourceText=await readFileText(file);
-  if(!/<(?:[\w.-]+:)?kml[\s>]/i.test(sourceText)&&!/<Placemark[\\s>]/i.test(sourceText))throw new Error('O arquivo recebido não parece ser um KML/XML. Confirme se o AlpineQuest compartilhou o arquivo KML ou KMZ.');
+  if(!/<(?:[\w.-]+:)?kml[\s>]/i.test(sourceText)&&!/<Placemark[\s>]/i.test(sourceText))throw new Error('O arquivo recebido não parece ser um KML/XML. Confirme se o AlpineQuest compartilhou o arquivo KML ou KMZ.');
  }
  if(!sourceText||!sourceText.trim())throw new Error('O arquivo está vazio ou não pôde ser lido.');
  const xml=new DOMParser().parseFromString(sourceText.replace(/^\\uFEFF/,''),'text/xml');
