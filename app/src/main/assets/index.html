@@ -262,26 +262,19 @@ function analyse(){
   document.getElementById('result').innerHTML='<b>Poligonal importada.</b> Aguardando retorno da consulta espacial da ANM…';
   return;
  }
- const hits=[];
- for(const feature of currentFeatures){
-  try{
-   if(turf.booleanIntersects(importedTarget,feature)){
-    const intersection=turf.intersect(turf.featureCollection([importedTarget,feature]));
-    hits.push({feature,ha:intersection?turf.area(intersection)/10000:0});
-   }
-  }catch(error){console.warn('Falha no cruzamento de uma geometria ANM:',error);}
- }
+ // A própria consulta espacial da ANM já retorna somente processos que intersectam
+ // a geometria enviada. Evita recalcular milhares de interseções complexas no WebView.
+ const hits=currentFeatures.map(feature=>({feature}));
  if(overlapLayer)map.removeLayer(overlapLayer);
  overlapLayer=L.geoJSON({type:'FeatureCollection',features:hits.map(item=>item.feature)},{
   style:{color:'#ff5148',weight:2.5,fillColor:'#ed342b',fillOpacity:.30}
  }).addTo(map);
- // Deixa os processos visíveis acima do preenchimento translúcido da área importada.
  anmLayer.bringToFront();
  if(imported)imported.bringToFront();
- if(overlapLayer)overlapLayer.bringToFront();
- const total=hits.reduce((sum,item)=>sum+item.ha,0);
- const details=hits.slice(0,12).map(item=>'<span class="pill">'+esc(item.feature.properties?.PROCESSO||'Processo')+' · '+item.ha.toLocaleString('pt-BR',{maximumFractionDigits:3})+' ha</span>').join(' ');
- document.getElementById('result').innerHTML='<b>Análise espacial preliminar:</b> '+hits.length+' processo(s) com interseção geométrica. Soma das áreas de interseção calculadas: '+total.toLocaleString('pt-BR',{maximumFractionDigits:3})+' ha.<br>'+details+'<br><small>Interseção cartográfica não equivale a parecer de disponibilidade jurídica. Processos exibidos conforme a base pública consultada.</small>';
+ overlapLayer.bringToFront();
+ const details=hits.slice(0,20).map(item=>'<span class="pill">'+esc(item.feature.properties?.PROCESSO||'Processo')+'</span>').join(' ');
+ const extra=hits.length>20?' e mais '+(hits.length-20)+' processo(s)':'';
+ document.getElementById('result').innerHTML='<b>Análise espacial preliminar:</b> '+hits.length+' processo(s) retornados pela consulta espacial oficial da ANM.'+extra+'<br>'+details+'<br><small>Os resultados representam interseção cartográfica com a poligonal consultada; confirme situação e disponibilidade no Cadastro Mineiro da ANM.</small>';
 }
 function readFileText(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(new Error('Não foi possível ler o arquivo selecionado.'));reader.readAsText(file,'UTF-8');});}
 function readFileBytes(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(new Uint8Array(reader.result));reader.onerror=()=>reject(new Error('Não foi possível ler os bytes do arquivo.'));reader.readAsArrayBuffer(file);});}
