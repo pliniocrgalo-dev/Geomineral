@@ -219,8 +219,11 @@ async function refreshAnm(){
  }
 }
 function scheduleAnmRefresh(){
+ // Com poligonal importada, a consulta é disparada uma única vez após o enquadramento.
+ // Mover o mapa não altera a geometria de consulta e não deve cancelar/repetir a busca.
+ if(importedTarget)return;
  clearTimeout(anmMoveTimer);
- anmMoveTimer=setTimeout(()=>{if(importedTarget||map.getZoom()>=8)refreshAnm();},350);
+ anmMoveTimer=setTimeout(()=>{if(map.getZoom()>=8)refreshAnm();},500);
 }
 map.on('moveend',scheduleAnmRefresh);
 function addImported(gj,name){
