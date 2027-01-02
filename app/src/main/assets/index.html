@@ -49,10 +49,11 @@ function anmPopup(p){
  <button class="btn secondary" style="padding:9px 7px" onclick="copyProcesso('${esc(proc)}')">Copiar nº</button>
  </div><small style="display:block;margin-top:6px;color:#65798a">No Cadastro Mineiro, informe o número do processo e o código de verificação.</small></div>`;
 }
-async function loadAnmDetails(p){
- const proc=String(p.PROCESSO||'').trim(), key=proc.replace(/\D/g,'');
- if(!proc||!key)return;
- const statusEl=document.getElementById('anm-detail-status-'+key);
+async function loadAnmDetails(p,popup){
+ const proc=String(p.PROCESSO||'').trim();
+ const root=popup?.getElement();
+ if(!proc||!root)return;
+ const statusEl=root.querySelector('[id^="anm-detail-status-"]');
  try{
   const where="PROCESSO='"+proc.replace(/'/g,"''")+"'";
   const q=new URLSearchParams({where,outFields:'PROCESSO,NUMERO,ANO,FASE,NOME,SUBS,USO,AREA_HA,UF,ULT_EVENTO,ID',returnGeometry:'false',f:'json'});
@@ -60,9 +61,10 @@ async function loadAnmDetails(p){
   if(!response.ok)throw new Error('HTTP '+response.status);
   const data=await response.json();
   if(data.error)throw new Error(data.error.message||'Erro no serviço ANM');
-  const attrs=data.features?.[0]?.attributes;
+  const features=data.features||[];
+  const attrs=features.find(x=>String(x.attributes?.PROCESSO||'').trim()===proc)?.attributes||features[0]?.attributes;
   if(!attrs)throw new Error('A ANM não retornou detalhes adicionais para este processo.');
-  const put=(field,value)=>{const el=document.getElementById('anm-'+field+'-'+key);if(el)el.textContent=value===null||value===undefined||value===''?'Não informado pela ANM':String(value)};
+  const put=(field,value)=>{const el=root.querySelector('[id^="anm-'+field+'-"]');if(el)el.textContent=value===null||value===undefined||value===''?'Não informado pela ANM':String(value)};
   put('fase',attrs.FASE);put('nome',attrs.NOME);put('subs',attrs.SUBS);put('uso',attrs.USO);
   put('area',attrs.AREA_HA===null||attrs.AREA_HA===undefined?'Não informado pela ANM':Number(attrs.AREA_HA).toLocaleString('pt-BR',{maximumFractionDigits:2})+' ha');
   put('uf',attrs.UF);put('evento',attrs.ULT_EVENTO);
@@ -74,7 +76,7 @@ function copyProcesso(proc){
  if(navigator.clipboard?.writeText){navigator.clipboard.writeText(proc).then(()=>status('Número do processo copiado: '+proc)).catch(()=>status('Não foi possível copiar o número.'));}
  else{const t=document.createElement('textarea');t.value=proc;document.body.appendChild(t);t.select();try{document.execCommand('copy');status('Número do processo copiado: '+proc);}catch(e){status('Não foi possível copiar o número.');}t.remove();}
 }
-const anmLayer=L.geoJSON(null,{style:f=>({color:'#eaf5ff',weight:1,fillColor:'#2584c7',fillOpacity:.34}),onEachFeature:(f,l)=>{const p=f.properties||{};l.bindPopup(anmPopup(p),{maxWidth:290});l.on('click',()=>setTimeout(()=>loadAnmDetails(p),80));}}).addTo(map);
+const anmLayer=L.geoJSON(null,{style:f=>({color:'#eaf5ff',weight:1,fillColor:'#2584c7',fillOpacity:.34}),onEachFeature:(f,l)=>{const p=f.properties||{};l.bindPopup(anmPopup(p),{maxWidth:290});l.on('popupopen',e=>loadAnmDetails(p,e.popup));}}).addTo(map);
 let imported=null, importedTarget=null, overlapLayer=null, currentFeatures=[];
 function status(t){document.getElementById('anmStatus').textContent=t}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
