@@ -52,8 +52,8 @@ class MainActivity : ComponentActivity() {
                     connection = (java.net.URL(uri.toString()).openConnection() as java.net.HttpURLConnection).apply {
                         requestMethod = "POST"
                         doOutput = true
-                        connectTimeout = 20000
-                        readTimeout = 30000
+                        connectTimeout = 10000
+                        readTimeout = 15000
                         setRequestProperty("Accept", "application/json")
                         setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
                         setRequestProperty("User-Agent", "GeoMineral-Android/1.0")
