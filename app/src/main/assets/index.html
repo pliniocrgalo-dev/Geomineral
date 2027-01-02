@@ -120,8 +120,15 @@ function addImported(gj,name){
   style:f=>{const main=f===importedTarget;return {color:main?'#00e5ff':'#f6b93b',weight:main?7:2,opacity:1,fillColor:main?'#00c8ff':'#f6b93b',fillOpacity:main?.30:.10,dashArray:main?'10 5':null};},
   onEachFeature:(f,l)=>{if(f===importedTarget)l.bindTooltip('ÁREA PRINCIPAL IMPORTADA',{permanent:true,direction:'center',className:'imported-label'});else if(f.properties?.name)l.bindPopup('<b>'+esc(f.properties.name)+'</b>');}
  }).addTo(map);
- const targetLayer=L.geoJSON(importedTarget),bounds=targetLayer.getBounds();
- if(bounds.isValid()){const focus=()=>{map.invalidateSize({pan:false});map.fitBounds(bounds.pad(.22),{animate:false,maxZoom:16});};requestAnimationFrame(()=>requestAnimationFrame(focus));}
+ const bounds=L.geoJSON(importedTarget).getBounds();
+ if(!bounds.isValid())throw new Error('A poligonal foi criada, mas seus limites geográficos são inválidos.');
+ const focus=()=>{
+  map.stop();
+  map.invalidateSize({animate:false,pan:false});
+  map.fitBounds(bounds,{padding:[28,28],maxZoom:16,animate:false});
+ };
+ // Aguarda o WebView concluir o layout antes de calcular o enquadramento.
+ requestAnimationFrame(()=>setTimeout(()=>{focus();setTimeout(focus,180);},120));
  const area=turf.area(importedTarget)/10000,len=turf.length(importedTarget,{units:'kilometers'});
  document.getElementById('result').innerHTML='<b>'+esc(name)+'</b> · '+polygons.length+' polígono(s) · área principal '+area.toLocaleString('pt-BR',{maximumFractionDigits:2})+' ha · perímetro '+len.toLocaleString('pt-BR',{maximumFractionDigits:2})+' km. Verificando interferências…';
  analyse();
@@ -131,18 +138,50 @@ function analyse(){if(!importedTarget||!currentFeatures.length)return;let hits=[
  const total=hits.reduce((s,x)=>s+x.ha,0);document.getElementById('result').innerHTML=`<b>Análise espacial preliminar:</b> ${hits.length} processo(s) com interseção geométrica. Soma das áreas de interseção calculadas: ${total.toLocaleString('pt-BR',{maximumFractionDigits:3})} ha.<br>`+hits.slice(0,8).map(x=>`<span class="pill">${esc(x.f.properties?.PROCESSO||'Processo')} · ${x.ha.toFixed(3)} ha</span>`).join(' ')+`<br><small>Interseção cartográfica não equivale a parecer de disponibilidade jurídica.</small>`;
 }
 function readFileText(file){return new Promise((resolve,reject)=>{if(typeof file.text==='function'){file.text().then(resolve).catch(reject);return;}const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(new Error('Não foi possível ler o arquivo selecionado.'));reader.readAsText(file);});}
-async function loadFile(file){const ext=String(file.name||'').toLowerCase().split('.').pop();let text;
- if(ext==='kmz'||ext==='zip'){if(typeof JSZip==='undefined')throw new Error('Biblioteca de leitura KMZ não carregou. Verifique a internet e tente novamente.');const zip=await JSZip.loadAsync(file);const kml=Object.keys(zip.files).find(n=>n.toLowerCase().endsWith('.kml')&&!zip.files[n].dir);if(!kml)throw new Error('KMZ sem arquivo KML interno.');text=await zip.files[kml].async('text')}
- else text=await readFileText(file);
- if(!text.trim())throw new Error('O arquivo está vazio ou não pôde ser lido.');
- const xml=new DOMParser().parseFromString(text,'text/xml');if(xml.querySelector('parsererror'))throw new Error('XML/KML inválido ou corrompido.');
- if(typeof toGeoJSON==='undefined'||typeof toGeoJSON.kml!=='function')throw new Error('Biblioteca de conversão KML não carregou. Verifique a conexão com a internet.');
- // AlpineQuest pode exportar o anel de uma área diretamente dentro de Placemark,
- // sem Polygon/outerBoundaryIs. Normaliza essa estrutura antes da conversão GeoJSON.
+function parseKmlRing(ring, fallbackName){
+ const node=Array.from(ring.getElementsByTagNameNS('*','coordinates'))[0];
+ if(!node)return null;
+ const raw=String(node.textContent||'').trim();
+ if(!raw)return null;
+ const tuples=raw.split(/\s+/);
+ const coords=[];
+ for(const tuple of tuples){
+  const values=tuple.split(',').map(v=>Number(String(v).trim()));
+  if(values.length<2||!Number.isFinite(values[0])||!Number.isFinite(values[1]))continue;
+  const lon=values[0],lat=values[1];
+  if(Math.abs(lon)>180||Math.abs(lat)>90)continue;
+  coords.push([lon,lat]);
+ }
+ if(coords.length<3)return null;
+ const first=coords[0],last=coords[coords.length-1];
+ if(first[0]!==last[0]||first[1]!==last[1])coords.push([...first]);
+ if(coords.length<4)return null;
+ let pm=ring.parentElement;
+ while(pm&&pm.localName!=='Placemark')pm=pm.parentElement;
+ let name=fallbackName;
+ if(pm){const n=Array.from(pm.children||[]).find(el=>el.localName==='name');if(n?.textContent?.trim())name=n.textContent.trim();}
+ return {type:'Feature',properties:{name},geometry:{type:'Polygon',coordinates:[coords]}};
+}
+async function loadFile(file){
+ const ext=String(file.name||'').toLowerCase().split('.').pop();
+ let sourceText;
+ if(ext==='kmz'||ext==='zip'){
+  if(typeof JSZip==='undefined')throw new Error('Biblioteca de leitura KMZ não carregou. Verifique a internet e tente novamente.');
+  const zip=await JSZip.loadAsync(file);
+  const names=Object.keys(zip.files).filter(n=>n.toLowerCase().endsWith('.kml')&&!zip.files[n].dir);
+  const kml=names.find(n=>n.toLowerCase()==='doc.kml')||names[0];
+  if(!kml)throw new Error('KMZ sem arquivo KML interno.');
+  sourceText=await zip.files[kml].async('text');
+ }else sourceText=await readFileText(file);
+ if(!sourceText||!sourceText.trim())throw new Error('O arquivo está vazio ou não pôde ser lido.');
+ const xml=new DOMParser().parseFromString(sourceText.replace(/^\uFEFF/,''),'text/xml');
+ if(xml.querySelector('parsererror'))throw new Error('XML/KML inválido ou corrompido.');
  const placemarks=Array.from(xml.getElementsByTagNameNS('*','Placemark'));
+ // AlpineQuest exporta LinearRing diretamente no Placemark. Converte esse formato
+ // não convencional para a estrutura KML Polygon/outerBoundaryIs padrão.
  for(const pm of placemarks){
-  const rings=Array.from(pm.children||[]).filter(el=>el.localName==='LinearRing');
-  for(const ring of rings){
+  const directRings=Array.from(pm.children||[]).filter(el=>el.localName==='LinearRing');
+  for(const ring of directRings){
    const ns=pm.namespaceURI||'http://www.opengis.net/kml/2.2';
    const polygon=xml.createElementNS(ns,'Polygon');
    const outer=xml.createElementNS(ns,'outerBoundaryIs');
@@ -151,30 +190,22 @@ async function loadFile(file){const ext=String(file.name||'').toLowerCase().spli
    pm.replaceChild(polygon,ring);
   }
  }
- let gj=toGeoJSON.kml(xml);
- // Fallback específico para KMLs do AlpineQuest: LinearRing direto no Placemark.
- let polygonCount=(gj.features||[]).filter(f=>f.geometry&&['Polygon','MultiPolygon'].includes(f.geometry.type)).length;
- if(!polygonCount){
-  const features=[];
-  const rings=Array.from(xml.getElementsByTagNameNS('*','LinearRing'));
-  for(const ring of rings){
-   const coordNode=Array.from(ring.getElementsByTagNameNS('*','coordinates'))[0];
-   if(!coordNode)continue;
-   const coords=String(coordNode.textContent||'').trim().split(/\\s+/).map(pair=>{
-    const v=pair.split(',').map(Number);
-    return v.length>=2&&Number.isFinite(v[0])&&Number.isFinite(v[1])?[v[0],v[1]]:null;
-   }).filter(Boolean);
-   if(coords.length<3)continue;
-   if(coords[0][0]!==coords[coords.length-1][0]||coords[0][1]!==coords[coords.length-1][1])coords.push([...coords[0]]);
-   let parent=ring.parentElement,featureName=file.name;
-   while(parent&&parent.localName!=='Placemark')parent=parent.parentElement;
-   if(parent){const nameNode=Array.from(parent.children||[]).find(el=>el.localName==='name');if(nameNode?.textContent)featureName=nameNode.textContent.trim();}
-   features.push({type:'Feature',properties:{name:featureName},geometry:{type:'Polygon',coordinates:[coords]}});
-  }
-  if(features.length)gj={type:'FeatureCollection',features};
+ let features=[];
+ if(typeof toGeoJSON!=='undefined'&&typeof toGeoJSON.kml==='function'){
+  try{
+   const converted=toGeoJSON.kml(xml);
+   features=(converted?.features||[]).filter(f=>f.geometry&&['Polygon','MultiPolygon'].includes(f.geometry.type));
+  }catch(_){features=[];}
  }
- const n=(gj.features||[]).filter(f=>f.geometry&&['Polygon','MultiPolygon'].includes(f.geometry.type)).length;
- if(!n)throw new Error('O KML foi lido, mas não foi encontrada uma geometria de área válida.');
+ // Fallback independente do toGeoJSON: lê os anéis diretamente. Importante:
+ // AlpineQuest separa os vértices por espaços, e cada vértice contém "longitude,latitude".
+ if(!features.length){
+  const rings=Array.from(xml.getElementsByTagNameNS('*','LinearRing'));
+  const recovered=rings.map(r=>parseKmlRing(r,file.name)).filter(Boolean);
+  if(recovered.length)features=recovered;
+ }
+ if(!features.length)throw new Error('O KML foi aberto, mas não foi possível reconstruir uma poligonal. Verifique se contém coordenadas de área (LinearRing/Polygon).');
+ const gj={type:'FeatureCollection',features};
  addImported(gj,file.name);
 }
 document.getElementById('file').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{status('Lendo '+f.name+'…');document.getElementById('result').textContent='Lendo e convertendo a poligonal…';await loadFile(f);status('Arquivo importado com sucesso');}catch(err){const msg=err?.message||String(err);status('Erro ao importar: '+msg);document.getElementById('result').textContent='Falha na importação: '+msg;}e.target.value=''});
