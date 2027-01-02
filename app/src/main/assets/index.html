@@ -5,7 +5,7 @@
 <title>GeoMineral</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-:root{--navy:#102b46;--blue:#1769aa;--gold:#d7a83e;--bg:#f3f6f9;--ink:#182b3b}*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;color:var(--ink);background:var(--bg)}header{height:58px;background:var(--navy);color:white;display:flex;align-items:center;padding:0 15px;gap:10px;box-shadow:0 2px 8px #0003}header .mark{width:34px;height:34px;border:2px solid var(--gold);border-radius:9px;display:grid;place-items:center;font-weight:bold;color:var(--gold)}header strong{font-size:18px;letter-spacing:.3px}header small{display:block;color:#c6d4e0;font-size:10px;margin-top:2px}#map{height:calc(100dvh - 58px - 160px);min-height:330px;width:100%;z-index:1}.panel{background:white;padding:11px 13px;box-shadow:0 -3px 12px #132b4015;position:relative;z-index:500}.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.btn{border:0;border-radius:9px;padding:12px 9px;font-weight:700;font-size:13px;background:var(--blue);color:white}.btn.secondary{background:#e8eef4;color:var(--navy);border:1px solid #d5e0e9}.status{font-size:11px;color:#5e7182;margin-top:8px;display:flex;justify-content:space-between;gap:8px}.legend{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:10px;color:#516273}.dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}.leaflet-popup-content{font-size:12px;line-height:1.45}.leaflet-popup-content b{color:#102b46}.leaflet-control-attribution{font-size:9px!important}.imported-label{background:#062b3f;color:#fff;border:2px solid #00e5ff;border-radius:6px;font-weight:800;font-size:12px;padding:5px 8px;box-shadow:0 1px 7px #000b}.pill{background:#eef4f8;border-radius:30px;padding:4px 8px}.result{font-size:12px;margin-top:8px;max-height:48px;overflow:auto}.loading{opacity:.65}
+:root{--navy:#102b46;--blue:#1769aa;--gold:#d7a83e;--bg:#f3f6f9;--ink:#182b3b}*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;color:var(--ink);background:var(--bg)}header{height:58px;background:var(--navy);color:white;display:flex;align-items:center;padding:0 15px;gap:10px;box-shadow:0 2px 8px #0003}header .mark{width:34px;height:34px;border:2px solid var(--gold);border-radius:9px;display:grid;place-items:center;font-weight:bold;color:var(--gold)}header strong{font-size:18px;letter-spacing:.3px}header small{display:block;color:#c6d4e0;font-size:10px;margin-top:2px}#map{height:calc(100dvh - 58px - 160px);min-height:330px;width:100%;z-index:1}.panel{background:white;padding:11px 13px;box-shadow:0 -3px 12px #132b4015;position:relative;z-index:500}.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.actions .wide{grid-column:1/-1}.btn{border:0;border-radius:9px;padding:12px 9px;font-weight:700;font-size:13px;background:var(--blue);color:white}.btn.secondary{background:#e8eef4;color:var(--navy);border:1px solid #d5e0e9}.status{font-size:11px;color:#5e7182;margin-top:8px;display:flex;justify-content:space-between;gap:8px}.legend{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:10px;color:#516273}.dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}.leaflet-popup-content{font-size:12px;line-height:1.45}.leaflet-popup-content b{color:#102b46}.leaflet-control-attribution{font-size:9px!important}.imported-label{background:#062b3f;color:#fff;border:2px solid #00e5ff;border-radius:6px;font-weight:800;font-size:12px;padding:5px 8px;box-shadow:0 1px 7px #000b}.pill{background:#eef4f8;border-radius:30px;padding:4px 8px}.result{font-size:12px;margin-top:8px;max-height:48px;overflow:auto}.loading{opacity:.65}
 .coordbox{margin-top:9px;border:1px solid #d9e3ec;border-radius:10px;padding:9px;background:#f8fafc}.coordhead{font-size:12px;font-weight:700;color:var(--navy);margin-bottom:7px}.coordopts{display:grid;grid-template-columns:1fr 1fr;gap:7px}.coordopts select,.coordopts input,.coordbox textarea{width:100%;border:1px solid #cbd7e1;border-radius:7px;padding:8px;font:12px Arial;background:white;color:var(--ink)}.coordbox textarea{margin-top:7px;min-height:72px;resize:vertical}.coordhint{font-size:10px;color:#65798a;margin-top:5px;line-height:1.35}.coordbuttons{display:flex;gap:7px;margin-top:7px}.coordbuttons .btn{flex:1;padding:10px 7px}
 </style>
 </head>
@@ -16,6 +16,7 @@
  <div class="actions">
   <button class="btn" onclick="document.getElementById('file').click()">＋ Importar KML / KMZ</button>
   <button class="btn secondary" id="refresh" onclick="refreshAnm()">⟳ Atualizar ANM</button>
+  <button class="btn secondary wide" onclick="openCadastroMineiro()">Abrir Cadastro Mineiro da ANM ↗</button>
  </div>
  <input id="file" type="file" accept=".kml,.kmz,.xml,.zip,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz" hidden>
  <div class="coordbox"><div class="coordhead">Adicionar área por coordenadas</div><div class="coordopts"><select id="coordType"><option value="geo">Geográficas (latitude/longitude)</option><option value="utm">UTM (E/N)</option></select><select id="geoFormat"><option value="decimal">Graus decimais</option><option value="dms">Graus, minutos e segundos</option></select></div><div class="coordopts" id="utmOptions" style="display:none;margin-top:7px"><select id="utmZone"><option value="22">Fuso 22</option><option value="23" selected>Fuso 23</option><option value="24">Fuso 24</option></select><select id="utmHem"><option value="S" selected>Hemisfério Sul</option><option value="N">Hemisfério Norte</option></select></div><textarea id="coordinates" placeholder="Um ponto por linha. Ex.:&#10;-17.123456; -43.123456&#10;-17.124000; -43.122000&#10;-17.125000; -43.124000"></textarea><div class="coordhint" id="coordHint">Geográficas: latitude; longitude. Para DMS, separe latitude e longitude por ponto e vírgula. Mínimo de 3 pontos.</div><div class="coordbuttons"><button class="btn" onclick="drawCoordinates()">＋ Gerar área</button><button class="btn secondary" onclick="exportKml()">⇩ Exportar KML</button></div></div><div class="status"><span id="anmStatus">Conectando à base pública da ANM…</span><span class="pill" id="count">0 processos</span></div>
@@ -50,26 +51,45 @@ function anmPopup(p){
  </div><small style="display:block;margin-top:6px;color:#65798a">No Cadastro Mineiro, informe o número do processo e o código de verificação.</small></div>`;
 }
 async function loadAnmDetails(p,popup){
- const proc=String(p.PROCESSO||'').trim();
- const root=popup?.getElement();
+ const proc=String(p.PROCESSO||'').trim(),root=popup?.getElement();
  if(!proc||!root)return;
  const statusEl=root.querySelector('[id^="anm-detail-status-"]');
+ const setStatus=t=>{if(statusEl)statusEl.textContent=t};
+ const digits=proc.replace(/\D/g,'');
+ const numero=String(p.NUMERO??(digits.length>=10?digits.slice(0,-4):'')).trim();
+ const ano=String(p.ANO??(digits.length>=10?digits.slice(-4):'')).trim();
+ const fields='PROCESSO,NUMERO,ANO,FASE,NOME,SUBS,USO,AREA_HA,UF,ULT_EVENTO,ID';
+ const queries=[];
+ if(numero&&ano)queries.push('NUMERO='+Number(numero)+' AND ANO='+Number(ano));
+ queries.push("PROCESSO='"+proc.replace(/'/g,"''")+"'");
+ if(p.ID)queries.push("ID='"+String(p.ID).replace(/'/g,"''")+"'");
  try{
-  const where="PROCESSO='"+proc.replace(/'/g,"''")+"'";
-  const q=new URLSearchParams({where,outFields:'PROCESSO,NUMERO,ANO,FASE,NOME,SUBS,USO,AREA_HA,UF,ULT_EVENTO,ID',returnGeometry:'false',f:'json'});
-  const response=await fetch('https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query?'+q.toString());
-  if(!response.ok)throw new Error('HTTP '+response.status);
-  const data=await response.json();
-  if(data.error)throw new Error(data.error.message||'Erro no serviço ANM');
-  const features=data.features||[];
-  const attrs=features.find(x=>String(x.attributes?.PROCESSO||'').trim()===proc)?.attributes||features[0]?.attributes;
-  if(!attrs)throw new Error('A ANM não retornou detalhes adicionais para este processo.');
+  let attrs=null,lastError='';
+  for(const where of queries){
+   const q=new URLSearchParams({where,outFields:fields,returnGeometry:'false',f:'json'});
+   const url='https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/FeatureServer/0/query?'+q.toString();
+   const response=await fetch(url,{headers:{'Accept':'application/json'}});
+   if(!response.ok){lastError='HTTP '+response.status;continue;}
+   const data=await response.json();
+   if(data.error){lastError=data.error.message||'Erro retornado pelo serviço ANM';continue;}
+   const features=Array.isArray(data.features)?data.features:[];
+   const normalized=proc.replace(/\D/g,'');
+   const match=features.find(x=>{
+    const a=x.attributes||{};
+    return String(a.PROCESSO||'').replace(/\D/g,'')===normalized ||
+      (String(a.NUMERO??'')===numero&&String(a.ANO??'')===ano) ||
+      (p.ID&&String(a.ID||'')===String(p.ID));
+   });
+   attrs=(match||features[0])?.attributes||null;
+   if(attrs)break;
+  }
+  if(!attrs)throw new Error(lastError||'Nenhum registro localizado pelas chaves Processo, Número/Ano ou ID.');
   const put=(field,value)=>{const el=root.querySelector('[id^="anm-'+field+'-"]');if(el)el.textContent=value===null||value===undefined||value===''?'Não informado pela ANM':String(value)};
   put('fase',attrs.FASE);put('nome',attrs.NOME);put('subs',attrs.SUBS);put('uso',attrs.USO);
-  put('area',attrs.AREA_HA===null||attrs.AREA_HA===undefined?'Não informado pela ANM':Number(attrs.AREA_HA).toLocaleString('pt-BR',{maximumFractionDigits:2})+' ha');
+  put('area',attrs.AREA_HA===null||attrs.AREA_HA===undefined||attrs.AREA_HA===''?'Não informado pela ANM':Number(attrs.AREA_HA).toLocaleString('pt-BR',{maximumFractionDigits:2})+' ha');
   put('uf',attrs.UF);put('evento',attrs.ULT_EVENTO);
-  if(statusEl)statusEl.textContent='Dados atualizados diretamente no serviço da ANM.';
- }catch(e){if(statusEl)statusEl.textContent='Não foi possível complementar os dados: '+e.message;}
+  setStatus('Dados obtidos no serviço oficial da ANM (FeatureServer).');
+ }catch(e){setStatus('Consulta ANM indisponível: '+(e.message||String(e)));}
 }
 function openCadastroMineiro(){if(window.GeoMineralAndroid?.openExternal){window.GeoMineralAndroid.openExternal(CADASTRO_ANM);}else{window.location.href=CADASTRO_ANM;}}
 function copyProcesso(proc){
@@ -84,7 +104,7 @@ async function refreshAnm(){
  const b=document.getElementById('refresh');b.classList.add('loading');status('Consultando serviço geográfico da ANM…');
  try{
   const z=map.getBounds(), geom=`${z.getWest()},${z.getSouth()},${z.getEast()},${z.getNorth()}`;
-  const q=new URLSearchParams({where:'1=1',geometry:geom,geometryType:'esriGeometryEnvelope',spatialRel:'esriSpatialRelIntersects',outFields:'PROCESSO,NUMERO,ANO,FASE,NOME,SUBS,USO,AREA_HA,UF,ULT_EVENTO,ID',returnGeometry:'true',outSR:'4326',f:'geojson',resultRecordCount:'2000'});
+  const q=new URLSearchParams({where:'1=1',geometry:geom,geometryType:'esriGeometryEnvelope',spatialRel:'esriSpatialRelIntersects',outFields:'*',returnGeometry:'true',outSR:'4326',f:'geojson',resultRecordCount:'2000'});
   const r=await fetch(ANM+'?'+q.toString());if(!r.ok)throw new Error('HTTP '+r.status);const data=await r.json();if(data.error)throw new Error(data.error.message||'Erro ANM');
   currentFeatures=data.features||[];anmLayer.clearLayers();anmLayer.addData(data);document.getElementById('count').textContent=currentFeatures.length+' processos';status('ANM consultada · '+new Date().toLocaleTimeString('pt-BR'));if(imported)analyse();
  }catch(e){status('Falha na consulta ANM: '+e.message);document.getElementById('result').textContent='Verifique a conexão. A camada ANM depende do serviço público da Agência.'}
