@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
             Thread {
                 var connection: java.net.HttpURLConnection? = null
                 val body = try {
-                    val base = "https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query"
+                    val base = "https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/FeatureServer/0/query"
                     val uri = Uri.parse(base)
                     if (uri.scheme != "https" || uri.host != "geo.anm.gov.br" ||
                         uri.path != "/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query") {
