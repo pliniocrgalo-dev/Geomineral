@@ -12,6 +12,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.util.concurrent.Executors
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 
@@ -19,7 +20,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingSharedFile: Triple<String, String, String>? = null
-    private var pageLoaded = false
+    @Volatile private var pageLoaded = false
+    private val fileIoExecutor = Executors.newSingleThreadExecutor()
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
@@ -160,16 +162,34 @@ class MainActivity : ComponentActivity() {
             }
             else -> null
         } ?: return
-        try {
-            val name = queryDisplayName(uri) ?: "arquivo_geografico"
-            val mime = contentResolver.getType(uri) ?: intent.type ?: ""
-            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: throw IllegalStateException("O Android não permitiu acessar o anexo compartilhado.")
-            pendingSharedFile = Triple(name, mime, Base64.encodeToString(bytes, Base64.NO_WRAP))
-            deliverPendingFile()
-        } catch (e: Exception) {
-            pendingSharedFile = null
-            android.util.Log.e("GeoMineral", "Falha ao receber arquivo compartilhado", e)
+
+        // A leitura e a conversão Base64 podem ser demoradas em KMZ grandes.
+        // Mantê-las fora da thread principal evita congelar o WebView e a tela.
+        fileIoExecutor.execute {
+            try {
+                val name = queryDisplayName(uri) ?: "arquivo_geografico"
+                val mime = contentResolver.getType(uri) ?: intent.type ?: ""
+                val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                    input.readBytes()
+                } ?: throw IllegalStateException("O Android não permitiu acessar o anexo compartilhado.")
+                val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    pendingSharedFile = Triple(name, mime, encoded)
+                    deliverPendingFile()
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("GeoMineral", "Falha ao receber arquivo compartilhado: $uri", e)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            "Não foi possível ler o arquivo compartilhado: ${e.message ?: "erro de leitura"}",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
         }
     }
 
@@ -193,6 +213,16 @@ class MainActivity : ComponentActivity() {
         val data = org.json.JSONObject.quote(item.third)
         webView.evaluateJavascript("window.openSharedGeoFile && window.openSharedGeoFile($name,$mime,$data);", null)
         pendingSharedFile = null
+    }
+
+    override fun onDestroy() {
+        fileIoExecutor.shutdown()
+        if (::webView.isInitialized) {
+            webView.stopLoading()
+            webView.removeJavascriptInterface("GeoMineralAndroid")
+            webView.destroy()
+        }
+        super.onDestroy()
     }
 
     @Deprecated("Deprecated in Java")
