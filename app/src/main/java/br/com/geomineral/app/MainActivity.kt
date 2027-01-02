@@ -34,6 +34,16 @@ class MainActivity : ComponentActivity() {
     inner class GeoMineralBridge {
         @JavascriptInterface
         fun fileReady() { runOnUiThread { deliverPendingFile() } }
+
+        @JavascriptInterface
+        fun openExternal(url: String) {
+            runOnUiThread {
+                if (url.startsWith("https://sistemas.anm.gov.br/SCM/")) {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    catch (e: Exception) { android.util.Log.e("GeoMineral", "Não foi possível abrir o Cadastro Mineiro", e) }
+                }
+            }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
