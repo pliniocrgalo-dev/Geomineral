@@ -28,7 +28,7 @@
 <script src="https://unpkg.com/@turf/turf@7.2.0/turf.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
-const ANM='https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query';
+const ANM='https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/FeatureServer/0/query';
 const map=L.map('map',{zoomControl:true}).setView([-17.45,-43.0],10);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'}).addTo(map);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Labels © Esri'}).addTo(map);
@@ -97,125 +97,200 @@ function copyProcesso(proc){
  else{const t=document.createElement('textarea');t.value=proc;document.body.appendChild(t);t.select();try{document.execCommand('copy');status('Número do processo copiado: '+proc);}catch(e){status('Não foi possível copiar o número.');}t.remove();}
 }
 const anmLayer=L.geoJSON(null,{style:f=>({color:'#eaf5ff',weight:1,fillColor:'#2584c7',fillOpacity:.34}),onEachFeature:(f,l)=>{const p=f.properties||{};l.bindPopup(anmPopup(p),{maxWidth:290});l.on('popupopen',e=>loadAnmDetails(p,e.popup));}}).addTo(map);
-let imported=null, importedTarget=null, overlapLayer=null, currentFeatures=[];
+let imported=null, importedTarget=null, overlapLayer=null, currentFeatures=[];\nlet anmRequestController=null, anmRequestSequence=0, anmMoveTimer=null;
 function status(t){document.getElementById('anmStatus').textContent=t}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function refreshAnm(){
- const b=document.getElementById('refresh');b.classList.add('loading');status('Consultando serviço geográfico da ANM…');
+ const button=document.getElementById('refresh');button.classList.add('loading');
+ const sequence=++anmRequestSequence;
+ if(anmRequestController)anmRequestController.abort();
+ anmRequestController=new AbortController();
+ status('Consultando processos minerários na ANM…');
  try{
-  const z=map.getBounds(), geom=`${z.getWest()},${z.getSouth()},${z.getEast()},${z.getNorth()}`;
-  const q=new URLSearchParams({where:'1=1',geometry:geom,geometryType:'esriGeometryEnvelope',spatialRel:'esriSpatialRelIntersects',outFields:'*',returnGeometry:'true',outSR:'4326',f:'geojson',resultRecordCount:'2000'});
-  const r=await fetch(ANM+'?'+q.toString());if(!r.ok)throw new Error('HTTP '+r.status);const data=await r.json();if(data.error)throw new Error(data.error.message||'Erro ANM');
-  currentFeatures=data.features||[];anmLayer.clearLayers();anmLayer.addData(data);document.getElementById('count').textContent=currentFeatures.length+' processos';status('ANM consultada · '+new Date().toLocaleTimeString('pt-BR'));if(imported)analyse();
- }catch(e){status('Falha na consulta ANM: '+e.message);document.getElementById('result').textContent='Verifique a conexão. A camada ANM depende do serviço público da Agência.'}
- finally{b.classList.remove('loading')}
+  const bounds=map.getBounds();
+  const envelope={xmin:bounds.getWest(),ymin:bounds.getSouth(),xmax:bounds.getEast(),ymax:bounds.getNorth(),spatialReference:{wkid:4326}};
+  const q=new URLSearchParams({
+   where:'1=1',geometry:JSON.stringify(envelope),geometryType:'esriGeometryEnvelope',
+   inSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:'PROCESSO,NUMERO,ANO,FASE,NOME,SUBS,USO,AREA_HA,UF,ULT_EVENTO,ID',
+   returnGeometry:'true',outSR:'4326',f:'geojson',resultRecordCount:'5000'
+  });
+  const response=await fetch(ANM+'?'+q.toString(),{headers:{'Accept':'application/json'},signal:anmRequestController.signal,cache:'no-store'});
+  if(!response.ok)throw new Error('HTTP '+response.status);
+  const data=await response.json();
+  if(data.error)throw new Error(data.error.message||'Erro retornado pelo serviço ANM');
+  if(sequence!==anmRequestSequence)return;
+  if(!Array.isArray(data.features))throw new Error('A ANM respondeu em formato inesperado.');
+  currentFeatures=data.features.filter(feature=>feature.geometry&&['Polygon','MultiPolygon'].includes(feature.geometry.type));
+  anmLayer.clearLayers();anmLayer.addData({type:'FeatureCollection',features:currentFeatures});
+  document.getElementById('count').textContent=currentFeatures.length+' processos';
+  status('ANM atualizada · '+new Date().toLocaleTimeString('pt-BR'));
+  if(importedTarget)analyse();
+ }catch(error){
+  if(error.name==='AbortError')return;
+  if(sequence===anmRequestSequence){
+   status('Falha na consulta ANM: '+(error.message||String(error)));
+   document.getElementById('count').textContent='— processos';
+   document.getElementById('result').textContent='Não foi possível consultar a camada oficial da ANM. Verifique a conexão e tente Atualizar ANM.';
+  }
+ }finally{
+  if(sequence===anmRequestSequence)button.classList.remove('loading');
+ }
 }
-map.on('moveend',()=>{if(map.getZoom()>=9)refreshAnm()});
+function scheduleAnmRefresh(){
+ clearTimeout(anmMoveTimer);
+ anmMoveTimer=setTimeout(()=>{if(map.getZoom()>=8)refreshAnm();},350);
+}
+map.on('moveend',scheduleAnmRefresh);
 function addImported(gj,name){
- if(imported)map.removeLayer(imported);if(overlapLayer)map.removeLayer(overlapLayer);
- const polygons=(gj.features||[]).filter(f=>f.geometry&&['Polygon','MultiPolygon'].includes(f.geometry.type));
- if(!polygons.length)throw new Error('O KML não contém polígonos reconhecidos.');
+ if(imported)map.removeLayer(imported);
+ if(overlapLayer)map.removeLayer(overlapLayer);
+ const polygons=(gj.features||[]).filter(f=>f.geometry&&['Polygon','MultiPolygon'].includes(f.geometry.type)&&Array.isArray(f.geometry.coordinates));
+ if(!polygons.length)throw new Error('O arquivo foi lido, mas não contém geometria poligonal válida.');
  importedTarget=polygons.find(f=>/área a requerer|área ampliada/i.test(String(f.properties?.name||'')))||polygons.reduce((best,f)=>!best||turf.area(f)>turf.area(best)?f:best,null);
  imported=L.geoJSON({type:'FeatureCollection',features:polygons},{
-  style:f=>{const main=f===importedTarget;return {color:main?'#00e5ff':'#f6b93b',weight:main?7:2,opacity:1,fillColor:main?'#00c8ff':'#f6b93b',fillOpacity:main?.30:.10,dashArray:main?'10 5':null};},
-  onEachFeature:(f,l)=>{if(f===importedTarget)l.bindTooltip('ÁREA PRINCIPAL IMPORTADA',{permanent:true,direction:'center',className:'imported-label'});else if(f.properties?.name)l.bindPopup('<b>'+esc(f.properties.name)+'</b>');}
+  style:f=>{const main=f===importedTarget;return {color:main?'#00e5ff':'#f6b93b',weight:main?6:2,opacity:1,fillColor:main?'#00c8ff':'#f6b93b',fillOpacity:main?.055:.035,dashArray:main?'10 5':null};},
+  onEachFeature:(f,l)=>{if(f===importedTarget)l.bindTooltip('ÁREA IMPORTADA',{permanent:true,direction:'center',className:'imported-label'});else if(f.properties?.name)l.bindPopup('<b>'+esc(f.properties.name)+'</b>');}
  }).addTo(map);
- const bounds=L.geoJSON(importedTarget).getBounds();
- if(!bounds.isValid())throw new Error('A poligonal foi criada, mas seus limites geográficos são inválidos.');
+ const bounds=imported.getBounds();
+ if(!bounds.isValid())throw new Error('A poligonal foi criada, mas os limites geográficos são inválidos.');
+ const sw=bounds.getSouthWest(),ne=bounds.getNorthEast();
+ if(!Number.isFinite(sw.lat)||!Number.isFinite(sw.lng)||!Number.isFinite(ne.lat)||!Number.isFinite(ne.lng))throw new Error('Coordenadas da poligonal inválidas.');
  const focus=()=>{
-  map.stop();
-  map.invalidateSize({animate:false,pan:false});
-  map.fitBounds(bounds,{padding:[28,28],maxZoom:16,animate:false});
+  map.stop();map.invalidateSize({animate:false,pan:false});
+  map.fitBounds(bounds,{padding:[35,35],maxZoom:17,animate:false});
  };
- // Aguarda o WebView concluir o layout antes de calcular o enquadramento.
- requestAnimationFrame(()=>setTimeout(()=>{focus();setTimeout(focus,180);},120));
+ // Só consulta a ANM depois de enquadrar a área; evita consultar a extensão anterior do mapa.
+ requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(()=>{
+  focus();
+  setTimeout(()=>{focus();scheduleAnmRefresh();},250);
+ },100)));
  const area=turf.area(importedTarget)/10000,len=turf.length(importedTarget,{units:'kilometers'});
- document.getElementById('result').innerHTML='<b>'+esc(name)+'</b> · '+polygons.length+' polígono(s) · área principal '+area.toLocaleString('pt-BR',{maximumFractionDigits:2})+' ha · perímetro '+len.toLocaleString('pt-BR',{maximumFractionDigits:2})+' km. Verificando interferências…';
- analyse();
+ document.getElementById('result').innerHTML='<b>'+esc(name)+'</b> · '+polygons.length+' polígono(s) · área principal '+area.toLocaleString('pt-BR',{maximumFractionDigits:2})+' ha · perímetro '+len.toLocaleString('pt-BR',{maximumFractionDigits:2})+' km. Consultando processos da ANM na área…';
+ if(currentFeatures.length)analyse();
 }
-function analyse(){if(!importedTarget||!currentFeatures.length)return;let hits=[];for(const f of currentFeatures){try{if(turf.booleanIntersects(importedTarget,f)){const inter=turf.intersect(turf.featureCollection([importedTarget,f]));hits.push({f,ha:inter?turf.area(inter)/10000:0})}}catch(e){}}
- if(overlapLayer)map.removeLayer(overlapLayer);overlapLayer=L.geoJSON({type:'FeatureCollection',features:hits.map(x=>x.f)},{style:{color:'#ff5148',weight:2,fillColor:'#ed342b',fillOpacity:.55}}).addTo(map);if(imported)imported.bringToFront();
- const total=hits.reduce((s,x)=>s+x.ha,0);document.getElementById('result').innerHTML=`<b>Análise espacial preliminar:</b> ${hits.length} processo(s) com interseção geométrica. Soma das áreas de interseção calculadas: ${total.toLocaleString('pt-BR',{maximumFractionDigits:3})} ha.<br>`+hits.slice(0,8).map(x=>`<span class="pill">${esc(x.f.properties?.PROCESSO||'Processo')} · ${x.ha.toFixed(3)} ha</span>`).join(' ')+`<br><small>Interseção cartográfica não equivale a parecer de disponibilidade jurídica.</small>`;
+function analyse(){
+ if(!importedTarget)return;
+ if(!currentFeatures.length){
+  document.getElementById('result').innerHTML='<b>Poligonal importada.</b> Aguardando retorno da consulta espacial da ANM…';
+  return;
+ }
+ const hits=[];
+ for(const feature of currentFeatures){
+  try{
+   if(turf.booleanIntersects(importedTarget,feature)){
+    const intersection=turf.intersect(turf.featureCollection([importedTarget,feature]));
+    hits.push({feature,ha:intersection?turf.area(intersection)/10000:0});
+   }
+  }catch(error){console.warn('Falha no cruzamento de uma geometria ANM:',error);}
+ }
+ if(overlapLayer)map.removeLayer(overlapLayer);
+ overlapLayer=L.geoJSON({type:'FeatureCollection',features:hits.map(item=>item.feature)},{
+  style:{color:'#ff5148',weight:2.5,fillColor:'#ed342b',fillOpacity:.30}
+ }).addTo(map);
+ // Deixa os processos visíveis acima do preenchimento translúcido da área importada.
+ anmLayer.bringToFront();
+ if(imported)imported.bringToFront();
+ const total=hits.reduce((sum,item)=>sum+item.ha,0);
+ const details=hits.slice(0,12).map(item=>'<span class="pill">'+esc(item.feature.properties?.PROCESSO||'Processo')+' · '+item.ha.toLocaleString('pt-BR',{maximumFractionDigits:3})+' ha</span>').join(' ');
+ document.getElementById('result').innerHTML='<b>Análise espacial preliminar:</b> '+hits.length+' processo(s) com interseção geométrica. Soma das áreas de interseção calculadas: '+total.toLocaleString('pt-BR',{maximumFractionDigits:3})+' ha.<br>'+details+'<br><small>Interseção cartográfica não equivale a parecer de disponibilidade jurídica. Processos exibidos conforme a base pública consultada.</small>';
 }
-function readFileText(file){return new Promise((resolve,reject)=>{if(typeof file.text==='function'){file.text().then(resolve).catch(reject);return;}const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(new Error('Não foi possível ler o arquivo selecionado.'));reader.readAsText(file);});}
-function parseKmlRing(ring, fallbackName){
- const node=Array.from(ring.getElementsByTagNameNS('*','coordinates'))[0];
- if(!node)return null;
- const raw=String(node.textContent||'').trim();
- if(!raw)return null;
- const tuples=raw.split(/\s+/);
+function readFileText(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(new Error('Não foi possível ler o arquivo selecionado.'));reader.readAsText(file,'UTF-8');});}
+function readFileBytes(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(new Uint8Array(reader.result));reader.onerror=()=>reject(new Error('Não foi possível ler os bytes do arquivo.'));reader.readAsArrayBuffer(file);});}
+function parseKmlCoordinates(raw){
  const coords=[];
- for(const tuple of tuples){
-  const values=tuple.split(',').map(v=>Number(String(v).trim()));
-  if(values.length<2||!Number.isFinite(values[0])||!Number.isFinite(values[1]))continue;
-  const lon=values[0],lat=values[1];
-  if(Math.abs(lon)>180||Math.abs(lat)>90)continue;
+ for(const tuple of String(raw||'').trim().split(/[\\s]+/)){
+  if(!tuple)continue;
+  const values=tuple.split(',');
+  if(values.length<2)continue;
+  const lon=Number(values[0]),lat=Number(values[1]);
+  if(!Number.isFinite(lon)||!Number.isFinite(lat)||Math.abs(lon)>180||Math.abs(lat)>90)continue;
   coords.push([lon,lat]);
  }
  if(coords.length<3)return null;
  const first=coords[0],last=coords[coords.length-1];
  if(first[0]!==last[0]||first[1]!==last[1])coords.push([...first]);
- if(coords.length<4)return null;
- let pm=ring.parentElement;
- while(pm&&pm.localName!=='Placemark')pm=pm.parentElement;
+ return coords.length>=4?coords:null;
+}
+function parseKmlRing(ring,fallbackName){
+ const node=Array.from(ring.getElementsByTagNameNS('*','coordinates'))[0];
+ const coords=node?parseKmlCoordinates(node.textContent):null;
+ if(!coords)return null;
+ let placemark=ring.parentElement;
+ while(placemark&&placemark.localName!=='Placemark')placemark=placemark.parentElement;
  let name=fallbackName;
- if(pm){const n=Array.from(pm.children||[]).find(el=>el.localName==='name');if(n?.textContent?.trim())name=n.textContent.trim();}
+ if(placemark){const n=Array.from(placemark.children||[]).find(el=>el.localName==='name');if(n?.textContent?.trim())name=n.textContent.trim();}
  return {type:'Feature',properties:{name},geometry:{type:'Polygon',coordinates:[coords]}};
 }
-async function loadFile(file){
- const ext=String(file.name||'').toLowerCase().split('.').pop();
- let sourceText;
- if(ext==='kmz'||ext==='zip'){
-  if(typeof JSZip==='undefined')throw new Error('Biblioteca de leitura KMZ não carregou. Verifique a internet e tente novamente.');
-  const zip=await JSZip.loadAsync(file);
-  const names=Object.keys(zip.files).filter(n=>n.toLowerCase().endsWith('.kml')&&!zip.files[n].dir);
-  const kml=names.find(n=>n.toLowerCase()==='doc.kml')||names[0];
-  if(!kml)throw new Error('KMZ sem arquivo KML interno.');
-  sourceText=await zip.files[kml].async('text');
- }else sourceText=await readFileText(file);
- if(!sourceText||!sourceText.trim())throw new Error('O arquivo está vazio ou não pôde ser lido.');
- const xml=new DOMParser().parseFromString(sourceText.replace(/^\uFEFF/,''),'text/xml');
- if(xml.querySelector('parsererror'))throw new Error('XML/KML inválido ou corrompido.');
+function extractKmlPolygons(xml,fallbackName){
+ const features=[];
  const placemarks=Array.from(xml.getElementsByTagNameNS('*','Placemark'));
- // AlpineQuest exporta LinearRing diretamente no Placemark. Converte esse formato
- // não convencional para a estrutura KML Polygon/outerBoundaryIs padrão.
  for(const pm of placemarks){
-  const directRings=Array.from(pm.children||[]).filter(el=>el.localName==='LinearRing');
-  for(const ring of directRings){
-   const ns=pm.namespaceURI||'http://www.opengis.net/kml/2.2';
-   const polygon=xml.createElementNS(ns,'Polygon');
-   const outer=xml.createElementNS(ns,'outerBoundaryIs');
-   outer.appendChild(ring.cloneNode(true));
-   polygon.appendChild(outer);
-   pm.replaceChild(polygon,ring);
+  const name=Array.from(pm.children||[]).find(el=>el.localName==='name')?.textContent?.trim()||fallbackName;
+  const polygonNodes=Array.from(pm.getElementsByTagNameNS('*','Polygon'));
+  for(const polygon of polygonNodes){
+   const rings=Array.from(polygon.getElementsByTagNameNS('*','LinearRing'));
+   if(!rings.length)continue;
+   const outer=rings.find(r=>r.parentElement?.localName==='outerBoundaryIs')||rings[0];
+   const outerCoords=parseKmlCoordinates(Array.from(outer.getElementsByTagNameNS('*','coordinates'))[0]?.textContent);
+   if(!outerCoords)continue;
+   const holes=[];
+   for(const ring of rings){if(ring===outer)continue;const c=parseKmlCoordinates(Array.from(ring.getElementsByTagNameNS('*','coordinates'))[0]?.textContent);if(c)holes.push(c);}
+   features.push({type:'Feature',properties:{name},geometry:{type:'Polygon',coordinates:[outerCoords,...holes]}});
   }
+  // Compatibilidade com exportações AlpineQuest: LinearRing pode ser filho direto do Placemark.
+  const directRings=Array.from(pm.children||[]).filter(el=>el.localName==='LinearRing');
+  for(const ring of directRings){const feature=parseKmlRing(ring,name);if(feature)features.push(feature);}
  }
+ return features;
+}
+async function loadFile(file,mimeType){
+ const name=String(file.name||'arquivo_geografico');
+ const ext=name.toLowerCase().split('.').pop();
+ const mime=String(mimeType||file.type||'').toLowerCase();
+ const bytes=await readFileBytes(file);
+ const isZip=(bytes.length>=4&&bytes[0]===0x50&&bytes[1]===0x4b)||ext==='kmz'||ext==='zip'||mime.includes('kmz')||mime.includes('zip')||mime.includes('compressed');
+ let sourceText='';
+ if(isZip){
+  if(typeof JSZip==='undefined')throw new Error('Biblioteca de leitura KMZ não carregou. Verifique a conexão e tente novamente.');
+  const zip=await JSZip.loadAsync(bytes);
+  const kmlNames=Object.keys(zip.files).filter(path=>path.toLowerCase().endsWith('.kml')&&!zip.files[path].dir);
+  if(!kmlNames.length)throw new Error('O arquivo compactado não contém nenhum KML.');
+  let selected=null,selectedText='';
+  const ordered=kmlNames.sort((a,b)=>(a.toLowerCase()==='doc.kml'?-1:0)-(b.toLowerCase()==='doc.kml'?-1:0));
+  for(const path of ordered){
+   const candidate=await zip.files[path].async('text');
+   try{
+    const doc=new DOMParser().parseFromString(candidate.replace(/^\\uFEFF/,''),'text/xml');
+    if(!doc.querySelector('parsererror')&&extractKmlPolygons(doc,name).length){selected=path;selectedText=candidate;break;}
+   }catch(_){}
+  }
+  if(!selected)throw new Error('Nenhum dos arquivos KML internos contém uma poligonal válida.');
+  sourceText=selectedText;
+ }else{
+  sourceText=new TextDecoder('utf-8').decode(bytes);
+  if(!sourceText.trim())sourceText=await readFileText(file);
+  if(!/<(?:[\\w.-]+:)?kml[\\s>]/i.test(sourceText)&&!/<Placemark[\\s>]/i.test(sourceText))throw new Error('O arquivo recebido não parece ser um KML/XML. Confirme se o AlpineQuest compartilhou o arquivo KML ou KMZ.');
+ }
+ if(!sourceText||!sourceText.trim())throw new Error('O arquivo está vazio ou não pôde ser lido.');
+ const xml=new DOMParser().parseFromString(sourceText.replace(/^\\uFEFF/,''),'text/xml');
+ if(xml.querySelector('parsererror'))throw new Error('XML/KML inválido ou corrompido.');
  let features=[];
  if(typeof toGeoJSON!=='undefined'&&typeof toGeoJSON.kml==='function'){
-  try{
-   const converted=toGeoJSON.kml(xml);
-   features=(converted?.features||[]).filter(f=>f.geometry&&['Polygon','MultiPolygon'].includes(f.geometry.type));
-  }catch(_){features=[];}
+  try{const converted=toGeoJSON.kml(xml);features=(converted?.features||[]).filter(feature=>feature.geometry&&['Polygon','MultiPolygon'].includes(feature.geometry.type));}catch(error){console.warn('toGeoJSON não conseguiu converter o arquivo; usando conversor interno.',error);}
  }
- // Fallback independente do toGeoJSON: lê os anéis diretamente. Importante:
- // AlpineQuest separa os vértices por espaços, e cada vértice contém "longitude,latitude".
- if(!features.length){
-  const rings=Array.from(xml.getElementsByTagNameNS('*','LinearRing'));
-  const recovered=rings.map(r=>parseKmlRing(r,file.name)).filter(Boolean);
-  if(recovered.length)features=recovered;
- }
- if(!features.length)throw new Error('O KML foi aberto, mas não foi possível reconstruir uma poligonal. Verifique se contém coordenadas de área (LinearRing/Polygon).');
+ if(!features.length)features=extractKmlPolygons(xml,name);
+ if(!features.length)throw new Error('O KML foi lido, mas não contém uma geometria Polygon/MultiPolygon reconhecida. Confira se a exportação inclui a área, e não apenas pontos ou trilhas.');
  const gj={type:'FeatureCollection',features};
- addImported(gj,file.name);
+ addImported(gj,name);
 }
-document.getElementById('file').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{status('Lendo '+f.name+'…');document.getElementById('result').textContent='Lendo e convertendo a poligonal…';await loadFile(f);status('Arquivo importado com sucesso');}catch(err){const msg=err?.message||String(err);status('Erro ao importar: '+msg);document.getElementById('result').textContent='Falha na importação: '+msg;}e.target.value=''});
+document.getElementById('file').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{status('Lendo '+f.name+'…');document.getElementById('result').textContent='Lendo e convertendo a poligonal…';await loadFile(f,f.type);status('Arquivo importado com sucesso');}catch(err){const msg=err?.message||String(err);status('Erro ao importar: '+msg);document.getElementById('result').textContent='Falha na importação: '+msg;}e.target.value=''});
 refreshAnm();
 window.openSharedGeoFile = async function(name,mime,base64){
  try{
   const binary=atob(base64),bytes=new Uint8Array(binary.length);
   for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
   const file=new File([bytes],name,{type:mime||'application/octet-stream'});
-  await loadFile(file);
+  await loadFile(file,mime);
   status('Arquivo recebido e aberto: '+name);
  }catch(e){
   status('Não foi possível abrir o anexo: '+(e.message||e));
