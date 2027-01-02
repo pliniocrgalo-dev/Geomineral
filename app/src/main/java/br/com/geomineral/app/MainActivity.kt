@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
                     val base = "https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/FeatureServer/0/query"
                     val uri = Uri.parse(base)
                     if (uri.scheme != "https" || uri.host != "geo.anm.gov.br" ||
-                        uri.path != "/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query") {
+                        uri.path != "/arcgis/rest/services/SIGMINE/dados_anm/FeatureServer/0/query") {
                         throw IllegalArgumentException("Endereço de consulta ANM não autorizado.")
                     }
                     connection = (java.net.URL(uri.toString()).openConnection() as java.net.HttpURLConnection).apply {
