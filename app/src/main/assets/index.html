@@ -28,7 +28,7 @@
 <script src="https://unpkg.com/@turf/turf@7.2.0/turf.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
-const ANM='https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/FeatureServer/0/query';
+const ANM_ENDPOINTS=['https://geo.anm.gov.br/arcgis/rest/services/Producao/Processos_Miner%C3%A1rios_Ativos/FeatureServer/0/query','https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/FeatureServer/0/query','https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query'];\nlet ANM=ANM_ENDPOINTS[0];
 const map=L.map('map',{zoomControl:true,preferCanvas:true}).setView([-17.45,-43.0],10);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'}).addTo(map);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Labels © Esri'}).addTo(map);
@@ -152,18 +152,23 @@ async function anmRequest(params,signal){
    nativeError=error;
   }
  }
- // Segunda tentativa pela pilha de rede do WebView caso a conexão nativa falhe.
- try{
-  const response=await fetch(ANM,{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:params.toString(),signal,cache:'no-store'});
-  if(!response.ok)throw new Error('HTTP '+response.status);
-  const data=await response.json();
-  if(data?.error)throw new Error(data.error.message||'A ANM retornou um erro.');
-  return data;
- }catch(webError){
-  if(webError.name==='AbortError')throw webError;
-  const nativeMessage=nativeError?.message||'conexão nativa indisponível';
-  throw new Error('Conexão nativa: '+nativeMessage+' | tentativa pelo WebView: '+(webError.message||String(webError)));
+ // Tenta as publicações oficiais alternativas da ANM pela pilha de rede do WebView.
+ const errors=[];
+ const ordered=[ANM,...ANM_ENDPOINTS.filter(url=>url!==ANM)];
+ for(const endpoint of ordered){
+  try{
+   const response=await fetch(endpoint,{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:params.toString(),signal,cache:'no-store'});
+   if(!response.ok)throw new Error('HTTP '+response.status);
+   const data=await response.json();
+   if(data?.error)throw new Error(data.error.message||'A ANM retornou um erro.');
+   ANM=endpoint;
+   return data;
+  }catch(webError){
+   if(webError.name==='AbortError')throw webError;
+   errors.push(endpoint.split('/').slice(-4,-1).join('/')+': '+(webError.message||String(webError)));
+  }
  }
+ throw new Error('Não foi possível obter dados das publicações oficiais da ANM. '+(nativeError?'Conexão Android: '+nativeError.message+'. ':'')+errors.join(' | '));
 }
 async function refreshAnm(){
  const button=document.getElementById('refresh');button.classList.add('loading');
@@ -178,7 +183,7 @@ async function refreshAnm(){
   const geometryType='esriGeometryEnvelope';
   const base={
    where:'1=1',geometry:JSON.stringify(geometry),geometryType,
-   inSR:'4326',spatialRel:'esriSpatialRelIntersects',outSR:'4326',
+   inSR:'4674',spatialRel:'esriSpatialRelIntersects',outSR:'4326',
    returnGeometry:'true',returnZ:'false',returnM:'false',outFields:'PROCESSO,NUMERO,ANO,FASE,NOME,SUBS,USO,AREA_HA,UF,ULT_EVENTO,ID',
    f:'geojson'
   };
