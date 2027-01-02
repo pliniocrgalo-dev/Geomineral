@@ -133,20 +133,37 @@ window.geoMineralAnmResponse=function(requestId,responseText){
  catch(error){pending.reject(new Error('Resposta inválida da ANM: '+error.message));}
 };
 async function anmRequest(params,signal){
+ let nativeError=null;
  if(window.GeoMineralAndroid&&typeof window.GeoMineralAndroid.queryAnmAsync==='function'){
-  return await new Promise((resolve,reject)=>{
-   const requestId=String(++anmRequestCounter);
-   const abort=()=>{anmPendingRequests.delete(requestId);reject(new DOMException('Consulta cancelada','AbortError'));};
-   if(signal?.aborted){abort();return;}
-   anmPendingRequests.set(requestId,{resolve,reject});
-   signal?.addEventListener('abort',abort,{once:true});
-   try{window.GeoMineralAndroid.queryAnmAsync(params.toString(),requestId);}
-   catch(error){anmPendingRequests.delete(requestId);signal?.removeEventListener('abort',abort);reject(error);}
-  });
+  try{
+   const data=await new Promise((resolve,reject)=>{
+    const requestId=String(++anmRequestCounter);
+    const abort=()=>{anmPendingRequests.delete(requestId);reject(new DOMException('Consulta cancelada','AbortError'));};
+    if(signal?.aborted){abort();return;}
+    anmPendingRequests.set(requestId,{resolve,reject});
+    signal?.addEventListener('abort',abort,{once:true});
+    try{window.GeoMineralAndroid.queryAnmAsync(params.toString(),requestId);}
+    catch(error){anmPendingRequests.delete(requestId);signal?.removeEventListener('abort',abort);reject(error);}
+   });
+   if(!data?.error)return data;
+   nativeError=new Error(data.error.message||'Falha na conexão nativa com a ANM.');
+  }catch(error){
+   if(error.name==='AbortError')throw error;
+   nativeError=error;
+  }
  }
- const response=await fetch(ANM,{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:params.toString(),signal,cache:'no-store'});
- if(!response.ok)throw new Error('HTTP '+response.status);
- return await response.json();
+ // Segunda tentativa pela pilha de rede do WebView caso a conexão nativa falhe.
+ try{
+  const response=await fetch(ANM,{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:params.toString(),signal,cache:'no-store'});
+  if(!response.ok)throw new Error('HTTP '+response.status);
+  const data=await response.json();
+  if(data?.error)throw new Error(data.error.message||'A ANM retornou um erro.');
+  return data;
+ }catch(webError){
+  if(webError.name==='AbortError')throw webError;
+  const nativeMessage=nativeError?.message||'conexão nativa indisponível';
+  throw new Error('Conexão nativa: '+nativeMessage+' | tentativa pelo WebView: '+(webError.message||String(webError)));
+ }
 }
 async function refreshAnm(){
  const button=document.getElementById('refresh');button.classList.add('loading');
