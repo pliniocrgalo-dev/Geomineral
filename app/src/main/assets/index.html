@@ -158,7 +158,17 @@ async function anmRequest(params,signal){
  const ordered=[ANM,...ANM_ENDPOINTS.filter(url=>url!==ANM)];
  for(const endpoint of ordered){
   try{
-   const response=await fetch(endpoint,{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:params.toString(),signal,cache:'no-store'});
+   const endpointController=new AbortController();
+   const endpointTimeout=setTimeout(()=>endpointController.abort(),12000);
+   const relayAbort=()=>endpointController.abort();
+   signal?.addEventListener('abort',relayAbort,{once:true});
+   let response;
+   try{
+    response=await fetch(endpoint,{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:params.toString(),signal:endpointController.signal,cache:'no-store'});
+   }finally{
+    clearTimeout(endpointTimeout);
+    signal?.removeEventListener('abort',relayAbort);
+   }
    if(!response.ok)throw new Error('HTTP '+response.status);
    const data=await response.json();
    if(data?.error)throw new Error(data.error.message||'A ANM retornou um erro.');
