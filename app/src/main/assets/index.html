@@ -151,8 +151,30 @@ async function loadFile(file){const ext=String(file.name||'').toLowerCase().spli
    pm.replaceChild(polygon,ring);
   }
  }
- const gj=toGeoJSON.kml(xml);if(!gj.features?.length)throw new Error('O KML foi lido, mas nenhuma feição foi convertida.');
- const n=(gj.features||[]).filter(f=>f.geometry&&['Polygon','MultiPolygon'].includes(f.geometry.type)).length;if(!n)throw new Error('O arquivo não contém polígonos reconhecidos (Polygon/MultiPolygon).');
+ let gj=toGeoJSON.kml(xml);
+ // Fallback específico para KMLs do AlpineQuest: LinearRing direto no Placemark.
+ let polygonCount=(gj.features||[]).filter(f=>f.geometry&&['Polygon','MultiPolygon'].includes(f.geometry.type)).length;
+ if(!polygonCount){
+  const features=[];
+  const rings=Array.from(xml.getElementsByTagNameNS('*','LinearRing'));
+  for(const ring of rings){
+   const coordNode=Array.from(ring.getElementsByTagNameNS('*','coordinates'))[0];
+   if(!coordNode)continue;
+   const coords=String(coordNode.textContent||'').trim().split(/\\s+/).map(pair=>{
+    const v=pair.split(',').map(Number);
+    return v.length>=2&&Number.isFinite(v[0])&&Number.isFinite(v[1])?[v[0],v[1]]:null;
+   }).filter(Boolean);
+   if(coords.length<3)continue;
+   if(coords[0][0]!==coords[coords.length-1][0]||coords[0][1]!==coords[coords.length-1][1])coords.push([...coords[0]]);
+   let parent=ring.parentElement,featureName=file.name;
+   while(parent&&parent.localName!=='Placemark')parent=parent.parentElement;
+   if(parent){const nameNode=Array.from(parent.children||[]).find(el=>el.localName==='name');if(nameNode?.textContent)featureName=nameNode.textContent.trim();}
+   features.push({type:'Feature',properties:{name:featureName},geometry:{type:'Polygon',coordinates:[coords]}});
+  }
+  if(features.length)gj={type:'FeatureCollection',features};
+ }
+ const n=(gj.features||[]).filter(f=>f.geometry&&['Polygon','MultiPolygon'].includes(f.geometry.type)).length;
+ if(!n)throw new Error('O KML foi lido, mas não foi encontrada uma geometria de área válida.');
  addImported(gj,file.name);
 }
 document.getElementById('file').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{status('Lendo '+f.name+'…');document.getElementById('result').textContent='Lendo e convertendo a poligonal…';await loadFile(f);status('Arquivo importado com sucesso');}catch(err){const msg=err?.message||String(err);status('Erro ao importar: '+msg);document.getElementById('result').textContent='Falha na importação: '+msg;}e.target.value=''});
