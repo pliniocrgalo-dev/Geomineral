@@ -101,43 +101,94 @@ let imported=null, importedTarget=null, overlapLayer=null, currentFeatures=[];
 let anmRequestController=null, anmRequestSequence=0, anmMoveTimer=null;
 function status(t){document.getElementById('anmStatus').textContent=t}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function importedQueryGeometry(){
+ if(!importedTarget?.geometry)return null;
+ const geometry=importedTarget.geometry;
+ const polygons=geometry.type==='Polygon'?[geometry.coordinates]:geometry.type==='MultiPolygon'?geometry.coordinates:null;
+ if(!polygons?.length)throw new Error('A geometria importada não é Polygon/MultiPolygon.');
+ const rings=[];
+ for(const polygon of polygons){
+  for(const ring of polygon){
+   if(Array.isArray(ring)&&ring.length>=4)rings.push(ring.map(point=>[Number(point[0]),Number(point[1])]));
+  }
+ }
+ if(!rings.length)throw new Error('A poligonal importada não possui anéis válidos para a consulta ANM.');
+ return {rings,spatialReference:{wkid:4326}};
+}
+async function anmRequest(params,signal){
+ if(window.GeoMineralAndroid&&typeof window.GeoMineralAndroid.queryAnm==='function'){
+  const raw=window.GeoMineralAndroid.queryAnm(params.toString());
+  return JSON.parse(raw);
+ }
+ const response=await fetch(ANM+'?'+params.toString(),{headers:{'Accept':'application/json'},signal,cache:'no-store'});
+ if(!response.ok)throw new Error('HTTP '+response.status);
+ return await response.json();
+}
 async function refreshAnm(){
  const button=document.getElementById('refresh');button.classList.add('loading');
  const sequence=++anmRequestSequence;
  if(anmRequestController)anmRequestController.abort();
  anmRequestController=new AbortController();
- status('Consultando processos minerários na ANM…');
+ const signal=anmRequestController.signal;
+ status(importedTarget?'Consultando todos os processos que intersectam a poligonal…':'Consultando processos minerários na extensão do mapa…');
  try{
-  const bounds=map.getBounds();
-  const envelope={xmin:bounds.getWest(),ymin:bounds.getSouth(),xmax:bounds.getEast(),ymax:bounds.getNorth(),spatialReference:{wkid:4326}};
-  const q=new URLSearchParams({
-   where:'1=1',geometry:JSON.stringify(envelope),geometryType:'esriGeometryEnvelope',
-   inSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:'PROCESSO,NUMERO,ANO,FASE,NOME,SUBS,USO,AREA_HA,UF,ULT_EVENTO,ID',
-   returnGeometry:'true',outSR:'4326',f:'geojson',resultRecordCount:'5000'
-  });
-  let data;
-  if(window.GeoMineralAndroid&&typeof window.GeoMineralAndroid.queryAnm==='function'){
-   const raw=window.GeoMineralAndroid.queryAnm(q.toString());
-   data=JSON.parse(raw);
+  let geometry,geometryType;
+  if(importedTarget){
+   geometry=importedQueryGeometry();geometryType='esriGeometryPolygon';
   }else{
-   const response=await fetch(ANM+'?'+q.toString(),{headers:{'Accept':'application/json'},signal:anmRequestController.signal,cache:'no-store'});
-   if(!response.ok)throw new Error('HTTP '+response.status);
-   data=await response.json();
+   const bounds=map.getBounds();
+   geometry={xmin:bounds.getWest(),ymin:bounds.getSouth(),xmax:bounds.getEast(),ymax:bounds.getNorth(),spatialReference:{wkid:4326}};
+   geometryType='esriGeometryEnvelope';
   }
-  if(data.error)throw new Error(data.error.message||'Erro retornado pelo serviço ANM');
+  const base={
+   where:'1=1',geometry:JSON.stringify(geometry),geometryType,
+   inSR:'4326',spatialRel:'esriSpatialRelIntersects',outSR:'4326',
+   returnGeometry:'true',outFields:'PROCESSO,NUMERO,ANO,FASE,NOME,SUBS,USO,AREA_HA,UF,ULT_EVENTO,ID',
+   f:'geojson'
+  };
+  // Primeiro recupera a lista integral de IDs: o MapServer limita cada resposta
+  // e não oferece paginação tradicional. Em seguida baixa as geometrias em lotes.
+  const idParams=new URLSearchParams({...base,returnIdsOnly:'true',returnGeometry:'false',f:'json'});
+  const idData=await anmRequest(idParams,signal);
+  if(idData.error)throw new Error(idData.error.message||'Erro ao localizar processos na ANM.');
+  const objectIds=Array.isArray(idData.objectIds)?idData.objectIds:[];
   if(sequence!==anmRequestSequence)return;
-  if(!Array.isArray(data.features))throw new Error('A ANM respondeu em formato inesperado.');
-  currentFeatures=data.features.filter(feature=>feature.geometry&&['Polygon','MultiPolygon'].includes(feature.geometry.type));
-  anmLayer.clearLayers();anmLayer.addData({type:'FeatureCollection',features:currentFeatures});
+  if(!objectIds.length){
+   currentFeatures=[];anmLayer.clearLayers();
+   document.getElementById('count').textContent='0 processos';
+   status('Consulta ANM concluída · nenhum processo na poligonal.');
+   if(importedTarget)analyse();
+   else document.getElementById('result').textContent='Nenhum processo minerário ativo foi encontrado na extensão atual do mapa.';
+   return;
+  }
+  const allFeatures=[];
+  const batchSize=500;
+  for(let offset=0;offset<objectIds.length;offset+=batchSize){
+   if(sequence!==anmRequestSequence)return;
+   const batch=objectIds.slice(offset,offset+batchSize);
+   const params=new URLSearchParams({
+    objectIds:batch.join(','),outFields:base.outFields,
+    returnGeometry:'true',outSR:'4326',f:'geojson'
+   });
+   const data=await anmRequest(params,signal);
+   if(data.error)throw new Error(data.error.message||'Erro ao baixar geometrias dos processos ANM.');
+   if(!Array.isArray(data.features))throw new Error('A ANM retornou uma lista de geometrias em formato inesperado.');
+   allFeatures.push(...data.features);
+   status('Baixando processos ANM: '+Math.min(offset+batchSize,objectIds.length)+' de '+objectIds.length+'…');
+  }
+  if(sequence!==anmRequestSequence)return;
+  currentFeatures=allFeatures.filter(feature=>feature.geometry&&['Polygon','MultiPolygon'].includes(feature.geometry.type));
+  anmLayer.clearLayers();
+  anmLayer.addData({type:'FeatureCollection',features:currentFeatures});
   document.getElementById('count').textContent=currentFeatures.length+' processos';
-  status('ANM atualizada · '+new Date().toLocaleTimeString('pt-BR'));
+  status('ANM atualizada · '+currentFeatures.length+' processo(s) na consulta');
   if(importedTarget)analyse();
  }catch(error){
   if(error.name==='AbortError')return;
   if(sequence===anmRequestSequence){
    status('Falha na consulta ANM: '+(error.message||String(error)));
-   document.getElementById('count').textContent='— processos';
-   document.getElementById('result').textContent='Não foi possível consultar a camada oficial da ANM. Verifique a conexão e tente Atualizar ANM.';
+   document.getElementById('count').textContent='Erro na consulta';
+   document.getElementById('result').textContent='Não foi possível consultar todos os processos da área: '+(error.message||String(error));
   }
  }finally{
   if(sequence===anmRequestSequence)button.classList.remove('loading');
@@ -145,7 +196,7 @@ async function refreshAnm(){
 }
 function scheduleAnmRefresh(){
  clearTimeout(anmMoveTimer);
- anmMoveTimer=setTimeout(()=>{if(map.getZoom()>=8)refreshAnm();},350);
+ anmMoveTimer=setTimeout(()=>{if(importedTarget||map.getZoom()>=8)refreshAnm();},350);
 }
 map.on('moveend',scheduleAnmRefresh);
 function addImported(gj,name){
@@ -172,7 +223,7 @@ function addImported(gj,name){
  // Só consulta a ANM depois de enquadrar a área; evita consultar a extensão anterior do mapa.
  requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(()=>{
   focus();
-  setTimeout(()=>{focus();scheduleAnmRefresh();},250);
+  setTimeout(()=>{focus();refreshAnm();},250);
  },100)));
  const area=turf.area(importedTarget)/10000,len=turf.length(importedTarget,{units:'kilometers'});
  document.getElementById('result').innerHTML='<b>'+esc(name)+'</b> · '+polygons.length+' polígono(s) · área principal '+area.toLocaleString('pt-BR',{maximumFractionDigits:2})+' ha · perímetro '+len.toLocaleString('pt-BR',{maximumFractionDigits:2})+' km. Consultando processos da ANM na área…';
