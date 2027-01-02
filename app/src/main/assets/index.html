@@ -96,7 +96,7 @@ function copyProcesso(proc){
  if(navigator.clipboard?.writeText){navigator.clipboard.writeText(proc).then(()=>status('Número do processo copiado: '+proc)).catch(()=>status('Não foi possível copiar o número.'));}
  else{const t=document.createElement('textarea');t.value=proc;document.body.appendChild(t);t.select();try{document.execCommand('copy');status('Número do processo copiado: '+proc);}catch(e){status('Não foi possível copiar o número.');}t.remove();}
 }
-const anmLayer=L.geoJSON(null,{style:f=>importedTarget?({color:'#ff5148',weight:1.5,fillColor:'#ed342b',fillOpacity:.28}):({color:'#eaf5ff',weight:1,fillColor:'#2584c7',fillOpacity:.34}),onEachFeature:(f,l)=>{const p=f.properties||{};l.bindPopup(anmPopup(p),{maxWidth:290});l.on('popupopen',e=>loadAnmDetails(p,e.popup));}}).addTo(map);
+const anmLayer=L.geoJSON(null,{style:f=>{let intersects=false;if(importedTarget){try{intersects=turf.booleanIntersects(f,importedTarget);}catch(_){}}return intersects?({color:'#ff5148',weight:2,fillColor:'#ed342b',fillOpacity:.32}):({color:'#eaf5ff',weight:1,fillColor:'#2584c7',fillOpacity:.30});},onEachFeature:(f,l)=>{const p=f.properties||{};l.bindPopup(anmPopup(p),{maxWidth:290});l.on('popupopen',e=>loadAnmDetails(p,e.popup));}}).addTo(map);
 let imported=null, importedTarget=null, overlapLayer=null, currentFeatures=[];
 let anmRequestController=null, anmRequestSequence=0, anmMoveTimer=null;
 function status(t){document.getElementById('anmStatus').textContent=t}
@@ -154,16 +154,11 @@ async function refreshAnm(){
  if(anmRequestController)anmRequestController.abort();
  anmRequestController=new AbortController();
  const signal=anmRequestController.signal;
- status(importedTarget?'Consultando todos os processos que intersectam a poligonal…':'Consultando processos minerários na extensão do mapa…');
+ status('Consultando processos minerários na área visível do mapa…');
  try{
-  let geometry,geometryType;
-  if(importedTarget){
-   geometry=importedQueryGeometry();geometryType='esriGeometryPolygon';
-  }else{
-   const bounds=map.getBounds();
-   geometry={xmin:bounds.getWest(),ymin:bounds.getSouth(),xmax:bounds.getEast(),ymax:bounds.getNorth(),spatialReference:{wkid:4326}};
-   geometryType='esriGeometryEnvelope';
-  }
+  const bounds=map.getBounds();
+  const geometry={xmin:bounds.getWest(),ymin:bounds.getSouth(),xmax:bounds.getEast(),ymax:bounds.getNorth(),spatialReference:{wkid:4326}};
+  const geometryType='esriGeometryEnvelope';
   const base={
    where:'1=1',geometry:JSON.stringify(geometry),geometryType,
    inSR:'4326',spatialRel:'esriSpatialRelIntersects',outSR:'4326',
@@ -181,9 +176,9 @@ async function refreshAnm(){
   if(!objectIds.length){
    currentFeatures=[];anmLayer.clearLayers();
    document.getElementById('count').textContent='0 processos';
-   status('Consulta ANM concluída · nenhum processo na poligonal.');
+   status('Consulta ANM concluída · nenhum processo na área visível.');
    if(importedTarget)analyse();
-   else document.getElementById('result').textContent='Nenhum processo minerário ativo foi encontrado na extensão atual do mapa.';
+   else document.getElementById('result').textContent='Nenhum processo minerário foi encontrado na área visível do mapa. Mova ou aproxime o mapa para consultar outra região.';
    return;
   }
   const allFeatures=[];
@@ -206,7 +201,7 @@ async function refreshAnm(){
   anmLayer.clearLayers();
   anmLayer.addData({type:'FeatureCollection',features:currentFeatures});
   document.getElementById('count').textContent=currentFeatures.length+' processos';
-  status('ANM atualizada · '+currentFeatures.length+' processo(s) na consulta');
+  status('ANM atualizada · '+currentFeatures.length+' processo(s) na área visível');
   if(objectIds.length>0&&currentFeatures.length===0)throw new Error('A ANM localizou '+objectIds.length+' identificador(es), mas não retornou polígonos. Tente atualizar novamente.');
   if(importedTarget)analyse();
  }catch(error){
@@ -221,11 +216,12 @@ async function refreshAnm(){
  }
 }
 function scheduleAnmRefresh(){
- // Com poligonal importada, a consulta é disparada uma única vez após o enquadramento.
- // Mover o mapa não altera a geometria de consulta e não deve cancelar/repetir a busca.
- if(importedTarget)return;
+ // Atualiza a consulta para a extensão visível sempre que o usuário termina de mover/zoomar.
  clearTimeout(anmMoveTimer);
- anmMoveTimer=setTimeout(()=>{if(map.getZoom()>=8)refreshAnm();},500);
+ anmMoveTimer=setTimeout(()=>{
+  if(map.getZoom()>=7)refreshAnm();
+  else{if(anmRequestController)anmRequestController.abort();currentFeatures=[];anmLayer.clearLayers();document.getElementById('count').textContent='Aproxime o mapa';status('Aproxime o mapa para consultar os processos minerários desta região.');}
+ },650);
 }
 map.on('moveend',scheduleAnmRefresh);
 function addImported(gj,name){
@@ -238,7 +234,7 @@ function addImported(gj,name){
   style:f=>{const main=f===importedTarget;return {color:main?'#00e5ff':'#f6b93b',weight:main?6:2,opacity:1,fillColor:main?'#00c8ff':'#f6b93b',fillOpacity:main?.055:.035,dashArray:main?'10 5':null};},
   onEachFeature:(f,l)=>{if(f===importedTarget)l.bindTooltip('ÁREA IMPORTADA',{permanent:true,direction:'center',className:'imported-label'});else if(f.properties?.name)l.bindPopup('<b>'+esc(f.properties.name)+'</b>');}
  }).addTo(map);
- // Descarta o resultado da extensão anterior: a ANM será consultada novamente após o zoom.
+ // Mantém a camada ANM dinâmica: a consulta será refeita para a extensão após o enquadramento.
  currentFeatures=[];anmLayer.clearLayers();
  document.getElementById('count').textContent='Consultando…';
  const bounds=imported.getBounds();
@@ -252,7 +248,7 @@ function addImported(gj,name){
  // Só consulta a ANM depois de enquadrar a área; evita consultar a extensão anterior do mapa.
  requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(()=>{
   focus();
-  setTimeout(()=>{focus();refreshAnm();},250);
+  setTimeout(()=>{focus();scheduleAnmRefresh();},250);
  },100)));
  const area=turf.area(importedTarget)/10000,len=turf.length(importedTarget,{units:'kilometers'});
  document.getElementById('result').innerHTML='<b>'+esc(name)+'</b> · '+polygons.length+' polígono(s) · área principal '+area.toLocaleString('pt-BR',{maximumFractionDigits:2})+' ha · perímetro '+len.toLocaleString('pt-BR',{maximumFractionDigits:2})+' km. Consultando processos da ANM na área…';
@@ -264,16 +260,15 @@ function analyse(){
   document.getElementById('result').innerHTML='<b>Poligonal importada.</b> Aguardando retorno da consulta espacial da ANM…';
   return;
  }
- // A consulta oficial já filtra por interseção. Reutiliza uma única camada Canvas
- // para evitar duplicar milhares de geometrias e sobrecarregar o WebView.
- anmLayer.setStyle({color:'#ff5148',weight:1.5,fillColor:'#ed342b',fillOpacity:.28});
+ // A consulta busca todos os processos visíveis; aqui destacamos apenas os que
+ // efetivamente intersectam a poligonal importada.
+ anmLayer.setStyle(f=>{let intersects=false;try{intersects=turf.booleanIntersects(f,importedTarget);}catch(_){}return intersects?{color:'#ff5148',weight:2,fillColor:'#ed342b',fillOpacity:.32}:{color:'#eaf5ff',weight:1,fillColor:'#2584c7',fillOpacity:.30};});
  anmLayer.bringToFront();
  if(imported)imported.bringToFront();
- anmLayer.bringToFront();
- const hits=currentFeatures;
+ const hits=currentFeatures.filter(feature=>{try{return turf.booleanIntersects(feature,importedTarget);}catch(_){return false;}});
  const details=hits.slice(0,20).map(feature=>'<span class="pill">'+esc(feature.properties?.PROCESSO||'Processo')+'</span>').join(' ');
  const extra=hits.length>20?' e mais '+(hits.length-20)+' processo(s)':'';
- document.getElementById('result').innerHTML='<b>Análise espacial preliminar:</b> '+hits.length+' processo(s) retornados pela consulta espacial oficial da ANM.'+extra+'<br>'+details+'<br><small>Os resultados representam interseção cartográfica com a poligonal consultada; confirme situação e disponibilidade no Cadastro Mineiro da ANM.</small>';
+ document.getElementById('result').innerHTML='<b>Análise espacial preliminar:</b> '+hits.length+' processo(s) intersectam a poligonal importada. A camada azul mostra os demais processos na área visível.'+extra+'<br>'+details+'<br><small>A consulta é atualizada automaticamente ao mover ou ampliar o mapa. Confirme situação e disponibilidade no Cadastro Mineiro da ANM.</small>';
 }
 function readFileText(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(new Error('Não foi possível ler o arquivo selecionado.'));reader.readAsText(file,'UTF-8');});}
 function readFileBytes(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(new Uint8Array(reader.result));reader.onerror=()=>reject(new Error('Não foi possível ler os bytes do arquivo.'));reader.readAsArrayBuffer(file);});}
