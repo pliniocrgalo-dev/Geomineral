@@ -123,10 +123,26 @@ function importedQueryGeometry(){
  if(!rings.length)throw new Error('A poligonal importada não possui anéis válidos para a consulta ANM.');
  return {rings,spatialReference:{wkid:4326}};
 }
+const anmPendingRequests=new Map();
+let anmRequestCounter=0;
+window.geoMineralAnmResponse=function(requestId,responseText){
+ const pending=anmPendingRequests.get(String(requestId));
+ if(!pending)return;
+ anmPendingRequests.delete(String(requestId));
+ try{pending.resolve(JSON.parse(responseText));}
+ catch(error){pending.reject(new Error('Resposta inválida da ANM: '+error.message));}
+};
 async function anmRequest(params,signal){
- if(window.GeoMineralAndroid&&typeof window.GeoMineralAndroid.queryAnm==='function'){
-  const raw=window.GeoMineralAndroid.queryAnm(params.toString());
-  return JSON.parse(raw);
+ if(window.GeoMineralAndroid&&typeof window.GeoMineralAndroid.queryAnmAsync==='function'){
+  return await new Promise((resolve,reject)=>{
+   const requestId=String(++anmRequestCounter);
+   const abort=()=>{anmPendingRequests.delete(requestId);reject(new DOMException('Consulta cancelada','AbortError'));};
+   if(signal?.aborted){abort();return;}
+   anmPendingRequests.set(requestId,{resolve,reject});
+   signal?.addEventListener('abort',abort,{once:true});
+   try{window.GeoMineralAndroid.queryAnmAsync(params.toString(),requestId);}
+   catch(error){anmPendingRequests.delete(requestId);signal?.removeEventListener('abort',abort);reject(error);}
+  });
  }
  const response=await fetch(ANM,{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:params.toString(),signal,cache:'no-store'});
  if(!response.ok)throw new Error('HTTP '+response.status);
