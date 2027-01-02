@@ -28,7 +28,7 @@
 <script src="https://unpkg.com/@turf/turf@7.2.0/turf.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
-const ANM='https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/FeatureServer/0/query';
+const ANM='https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query';
 const map=L.map('map',{zoomControl:true}).setView([-17.45,-43.0],10);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'}).addTo(map);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Labels © Esri'}).addTo(map);
@@ -115,9 +115,15 @@ async function refreshAnm(){
    inSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:'PROCESSO,NUMERO,ANO,FASE,NOME,SUBS,USO,AREA_HA,UF,ULT_EVENTO,ID',
    returnGeometry:'true',outSR:'4326',f:'geojson',resultRecordCount:'5000'
   });
-  const response=await fetch(ANM+'?'+q.toString(),{headers:{'Accept':'application/json'},signal:anmRequestController.signal,cache:'no-store'});
-  if(!response.ok)throw new Error('HTTP '+response.status);
-  const data=await response.json();
+  let data;
+  if(window.GeoMineralAndroid&&typeof window.GeoMineralAndroid.queryAnm==='function'){
+   const raw=window.GeoMineralAndroid.queryAnm(q.toString());
+   data=JSON.parse(raw);
+  }else{
+   const response=await fetch(ANM+'?'+q.toString(),{headers:{'Accept':'application/json'},signal:anmRequestController.signal,cache:'no-store'});
+   if(!response.ok)throw new Error('HTTP '+response.status);
+   data=await response.json();
+  }
   if(data.error)throw new Error(data.error.message||'Erro retornado pelo serviço ANM');
   if(sequence!==anmRequestSequence)return;
   if(!Array.isArray(data.features))throw new Error('A ANM respondeu em formato inesperado.');
