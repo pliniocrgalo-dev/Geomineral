@@ -354,7 +354,7 @@ async function loadFile(file,mimeType){
   if(!/<(?:[\w.-]+:)?kml[\s>]/i.test(sourceText)&&!/<Placemark[\s>]/i.test(sourceText))throw new Error('O arquivo recebido não parece ser um KML/XML. Confirme se o AlpineQuest compartilhou o arquivo KML ou KMZ.');
  }
  if(!sourceText||!sourceText.trim())throw new Error('O arquivo está vazio ou não pôde ser lido.');
- const xml=new DOMParser().parseFromString(sourceText.replace(/^\\uFEFF/,''),'text/xml');
+ const xml=new DOMParser().parseFromString(sourceText.replace(/^\uFEFF/,''),'text/xml');
  if(xml.querySelector('parsererror'))throw new Error('XML/KML inválido ou corrompido.');
  let features=[];
  if(typeof toGeoJSON!=='undefined'&&typeof toGeoJSON.kml==='function'){
