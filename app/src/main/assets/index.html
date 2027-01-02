@@ -121,7 +121,7 @@ function importedQueryGeometry(){
   }
  }
  if(!rings.length)throw new Error('A poligonal importada não possui anéis válidos para a consulta ANM.');
- return {rings,spatialReference:{wkid:4326}};
+ return {rings,spatialReference:{wkid:4674}};
 }
 const anmPendingRequests=new Map();
 let anmRequestCounter=0;
