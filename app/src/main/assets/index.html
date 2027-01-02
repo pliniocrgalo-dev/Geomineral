@@ -28,7 +28,7 @@
 <script src="https://unpkg.com/@turf/turf@7.2.0/turf.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
-const ANM='https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query';
+const ANM='https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/FeatureServer/0/query';
 const map=L.map('map',{zoomControl:true,preferCanvas:true}).setView([-17.45,-43.0],10);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'}).addTo(map);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Labels © Esri'}).addTo(map);
@@ -167,7 +167,7 @@ async function refreshAnm(){
   const base={
    where:'1=1',geometry:JSON.stringify(geometry),geometryType,
    inSR:'4326',spatialRel:'esriSpatialRelIntersects',outSR:'4326',
-   returnGeometry:'true',outFields:'PROCESSO,NUMERO,ANO,FASE,NOME,SUBS,USO,AREA_HA,UF,ULT_EVENTO,ID',
+   returnGeometry:'true',returnZ:'false',returnM:'false',outFields:'PROCESSO,NUMERO,ANO,FASE,NOME,SUBS,USO,AREA_HA,UF,ULT_EVENTO,ID',
    f:'geojson'
   };
   // Primeiro recupera a lista integral de IDs: o MapServer limita cada resposta
@@ -176,6 +176,7 @@ async function refreshAnm(){
   const idData=await anmRequest(idParams,signal);
   if(idData.error)throw new Error(idData.error.message||'Erro ao localizar processos na ANM.');
   const objectIds=Array.isArray(idData.objectIds)?idData.objectIds:[];
+  if(!Array.isArray(idData.objectIds))throw new Error('A ANM não retornou a lista de identificadores dos processos. Resposta: '+JSON.stringify(idData).slice(0,500));
   if(sequence!==anmRequestSequence)return;
   if(!objectIds.length){
    currentFeatures=[];anmLayer.clearLayers();
@@ -192,11 +193,11 @@ async function refreshAnm(){
    const batch=objectIds.slice(offset,offset+batchSize);
    const params=new URLSearchParams({
     objectIds:batch.join(','),outFields:base.outFields,
-    returnGeometry:'true',outSR:'4326',f:'geojson'
+    returnGeometry:'true',returnZ:'false',returnM:'false',outSR:'4326',f:'geojson'
    });
    const data=await anmRequest(params,signal);
    if(data.error)throw new Error(data.error.message||'Erro ao baixar geometrias dos processos ANM.');
-   if(!Array.isArray(data.features))throw new Error('A ANM retornou uma lista de geometrias em formato inesperado.');
+   if(!Array.isArray(data.features))throw new Error('A ANM não retornou as geometrias no formato GeoJSON. Resposta: '+JSON.stringify(data).slice(0,500));
    allFeatures.push(...data.features);
    status('Baixando processos ANM: '+Math.min(offset+batchSize,objectIds.length)+' de '+objectIds.length+'…');
   }
@@ -206,6 +207,7 @@ async function refreshAnm(){
   anmLayer.addData({type:'FeatureCollection',features:currentFeatures});
   document.getElementById('count').textContent=currentFeatures.length+' processos';
   status('ANM atualizada · '+currentFeatures.length+' processo(s) na consulta');
+  if(objectIds.length>0&&currentFeatures.length===0)throw new Error('A ANM localizou '+objectIds.length+' identificador(es), mas não retornou polígonos. Tente atualizar novamente.');
   if(importedTarget)analyse();
  }catch(error){
   if(error.name==='AbortError')return;
