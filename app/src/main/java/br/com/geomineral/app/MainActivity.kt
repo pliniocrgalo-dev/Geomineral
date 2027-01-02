@@ -40,18 +40,21 @@ class MainActivity : ComponentActivity() {
             var connection: java.net.HttpURLConnection? = null
             return try {
                 val base = "https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query"
-                val uri = Uri.parse(base + "?" + query)
+                val uri = Uri.parse(base)
                 if (uri.scheme != "https" || uri.host != "geo.anm.gov.br" ||
                     uri.path != "/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query") {
                     throw IllegalArgumentException("Endereço de consulta ANM não autorizado.")
                 }
                 connection = (java.net.URL(uri.toString()).openConnection() as java.net.HttpURLConnection).apply {
-                    requestMethod = "GET"
+                    requestMethod = "POST"
+                    doOutput = true
                     connectTimeout = 20000
                     readTimeout = 30000
                     setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
                     setRequestProperty("User-Agent", "GeoMineral-Android/1.0")
                 }
+                connection.outputStream.use { it.write(query.toByteArray(Charsets.UTF_8)) }
                 val code = connection.responseCode
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
