@@ -36,38 +36,48 @@ class MainActivity : ComponentActivity() {
         fun fileReady() { runOnUiThread { deliverPendingFile() } }
 
         @JavascriptInterface
-        fun queryAnm(query: String): String {
-            var connection: java.net.HttpURLConnection? = null
-            return try {
-                val base = "https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query"
-                val uri = Uri.parse(base)
-                if (uri.scheme != "https" || uri.host != "geo.anm.gov.br" ||
-                    uri.path != "/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query") {
-                    throw IllegalArgumentException("Endereço de consulta ANM não autorizado.")
+        fun queryAnmAsync(query: String, requestId: String) {
+            // Nunca execute rede no thread da interface/WebView.
+            Thread {
+                var connection: java.net.HttpURLConnection? = null
+                val body = try {
+                    val base = "https://geo.anm.gov.br/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query"
+                    val uri = Uri.parse(base)
+                    if (uri.scheme != "https" || uri.host != "geo.anm.gov.br" ||
+                        uri.path != "/arcgis/rest/services/SIGMINE/dados_anm/MapServer/0/query") {
+                        throw IllegalArgumentException("Endereço de consulta ANM não autorizado.")
+                    }
+                    connection = (java.net.URL(uri.toString()).openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        doOutput = true
+                        connectTimeout = 20000
+                        readTimeout = 30000
+                        setRequestProperty("Accept", "application/json")
+                        setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                        setRequestProperty("User-Agent", "GeoMineral-Android/1.0")
+                    }
+                    connection.outputStream.use { it.write(query.toByteArray(Charsets.UTF_8)) }
+                    val code = connection.responseCode
+                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                    stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: """{"error":{"message":"A ANM retornou resposta vazia (HTTP $code)."}}"""
+                } catch (e: Exception) {
+                    val message = org.json.JSONObject.quote(e.message ?: "Falha de comunicação com a ANM.")
+                    """{"error":{"message":$message}}"""
+                } finally {
+                    connection?.disconnect()
                 }
-                connection = (java.net.URL(uri.toString()).openConnection() as java.net.HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    doOutput = true
-                    connectTimeout = 20000
-                    readTimeout = 30000
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-                    setRequestProperty("User-Agent", "GeoMineral-Android/1.0")
+                val idJson = org.json.JSONObject.quote(requestId)
+                val bodyJson = org.json.JSONObject.quote(body)
+                runOnUiThread {
+                    if (::webView.isInitialized && !isFinishing && !isDestroyed) {
+                        webView.evaluateJavascript(
+                            "window.geoMineralAnmResponse && window.geoMineralAnmResponse($idJson,$bodyJson);",
+                            null
+                        )
+                    }
                 }
-                connection.outputStream.use { it.write(query.toByteArray(Charsets.UTF_8)) }
-                val code = connection.responseCode
-                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    ?: throw IllegalStateException("A ANM retornou uma resposta vazia (HTTP $code).")
-                if (code !in 200..299) {
-                    """{"error":{"message":"Falha HTTP $code na consulta ANM."}}"""
-                } else body
-            } catch (e: Exception) {
-                val message = org.json.JSONObject.quote(e.message ?: "Falha de comunicação com a ANM.")
-                """{"error":{"message":$message}}"""
-            } finally {
-                connection?.disconnect()
-            }
+            }.start()
         }
 
         @JavascriptInterface
